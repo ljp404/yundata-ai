@@ -16,6 +16,7 @@ import { configureModelRunners } from "@/utils/localModel/runners";
 
 export async function createApp({
   webRoot,
+  pluginMarketRoot,
   appVersion = "",
   dataDirectory,
   toolsRoot,
@@ -27,6 +28,7 @@ export async function createApp({
   resolveModelRunner,
 }: {
   webRoot: string;
+  pluginMarketRoot?: string;
   appVersion?: string;
   dataDirectory?: string;
   toolsRoot?: string;
@@ -40,6 +42,8 @@ export async function createApp({
   // conf 由下方的路由动态加载，必须先确定整个进程共用的数据目录。
   if (dataDirectory) process.env.TOONFLOW_DATA_DIR = resolve(dataDirectory);
   const { default: conf } = await import("@/utils/conf");
+  const { initializeHaishuyunProvider } = await import("@/utils/media/provider");
+  await initializeHaishuyunProvider();
   const providerDirectory = resolve(dirname(conf.path), "providers");
   const providerDirectoryInfo = await lstat(providerDirectory).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
@@ -69,6 +73,7 @@ export async function createApp({
   if (dataDirectory && agentsRoot) await initializePlugins(resolve(dataDirectory, "agents"), agentsRoot);
   const app = express();
   app.locals.appVersion = appVersion;
+  app.locals.pluginMarketRoot = pluginMarketRoot ?? resolve(webRoot, "pluginMarket");
   // ACT: 内置身份取自当前发行包的目录，不依赖作者或安装记录；更新后的同名插件仍属于内置插件。
   app.locals.builtinPlugins = Object.fromEntries(await Promise.all(
     Object.entries({ tool: toolsRoot, node: nodesRoot, ext: extRoot, skill: skillsRoot, agent: agentsRoot }).map(async ([type, root]) => {
@@ -117,6 +122,7 @@ export async function createApp({
   }));
   const { createA2aRouter } = await import("@/agent/a2a");
   app.use("/a2a", createA2aRouter());
+  app.use("/pluginMarket", express.static(app.locals.pluginMarketRoot));
   app.use(express.static(webRoot));
 
   // 错误处理

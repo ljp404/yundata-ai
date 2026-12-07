@@ -7,6 +7,7 @@ import type { desktopUpdateAttempt } from "@/types/desktop";
 import type { MobileLinkConfig } from "@/utils/mobileLink";
 import { normalizeNodeMenu, serializeNodeMenu } from "@/lib/nodeMenu";
 import type { SavedMcpServer } from "@toonflow/mcp/client";
+import { applyHaishuyunPreset } from "@/lib/haishuyun";
 
 const dataDirectory = process.env.TOONFLOW_DATA_DIR ?? resolve(import.meta.dirname, "../../../../../data");
 mkdirSync(dataDirectory, { recursive: true });
@@ -71,7 +72,10 @@ export function cleanNodeMenuSettings(settings: Record<string, unknown>) {
 }
 
 const settings = config.get("settings", {});
-if (removeLegacySettings(settings)) config.set("settings", settings);
+const previousSettings = JSON.stringify(settings);
+removeLegacySettings(settings);
+applyHaishuyunPreset(settings);
+if (JSON.stringify(settings) !== previousSettings) config.set("settings", settings);
 
 if (!config.get("mediaGenerationDisabledOnce", false)) {
   const toolsDirectory = resolve(configDirectory, "tools");

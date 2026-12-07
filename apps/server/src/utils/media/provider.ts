@@ -16,6 +16,7 @@ import type { ProviderSources } from "@/utils/channel/types";
 import { convertAudio } from "@/utils/media/audioProcessor";
 import { createWorkspaceFfmpeg } from "@/utils/ffmpeg";
 import { lockWorkspaceFiles, writeWorkspaceFile } from "@/utils/workspace/files";
+import haishuyunSource from "@/lib/haishuyunMedia";
 
 type Expression = Extract<ReturnType<typeof parseExpression>, { type: "ParenthesizedExpression" }>["expression"];
 type ObjectExpression = Extract<Expression, { type: "ObjectExpression" }>;
@@ -472,6 +473,19 @@ export async function listMediaProviders() {
     }));
 }
 
+export async function initializeHaishuyunProvider() {
+  const path = join((await directory(true))!, "haishuyun.ts");
+  const release = lockWorkspaceFiles([path]);
+  try {
+    if (await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    })) return;
+    validateMediaProviderSource(haishuyunSource);
+    await writeWorkspaceFile(path, haishuyunSource, true);
+  } finally { release(); }
+}
+
 export async function addMediaProvider(source: string, signal?: AbortSignal, allowTerminal = false) {
   signal?.throwIfAborted();
   const result = validateMediaProviderSource(source);
@@ -648,7 +662,7 @@ export async function loadMediaProviderSource(source: string, config: Record<str
   }
   // ACT: VM 只隔离可信供应商的全局上下文；不可信代码需要独立进程等更强隔离。
   const context = createContext({
-    Buffer, atob, btoa, URL, URLSearchParams, TextEncoder, TextDecoder, Blob,
+    Buffer, atob, btoa, URL, URLSearchParams, TextEncoder, TextDecoder, Blob, FormData,
     AbortController, AbortSignal, setTimeout, clearTimeout,
   }, { codeGeneration: { strings: false, wasm: false } });
   const rejectImport = () => { throw new Error("供应商不能导入模块，请使用 this.tool 中的宿主工具"); };

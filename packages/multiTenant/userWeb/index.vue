@@ -3,8 +3,8 @@
     <div class="authContent">
       <header class="authHeader">
         <div class="brand">
-          <img v-if="logoUrl" class="brandLogo" :src="logoUrl" alt="Toonflow" />
-          <span class="brandName">Toonflow</span>
+          <img v-if="logoUrl" class="brandLogo" :src="logoUrl" alt="YUNDATA AI" />
+          <span class="brandName">YUNDATA AI</span>
         </div>
       </header>
       <main class="authMain">
@@ -160,8 +160,8 @@ onBeforeUnmount(() => {
         align-items: center;
         gap: 10px;
 
-        .brandLogo { width: 30px; height: 30px; object-fit: contain; .dark & { filter: invert(1); } }
-        .brandName { font-size: 20px; font-weight: 600; line-height: 1.4; letter-spacing: -0.5px; }
+        .brandLogo { width: 30px; height: 30px; object-fit: contain; }
+        .brandName { font-size: 20px; font-weight: 600; line-height: 1.4; letter-spacing: 0; }
       }
     }
 
@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
       font-weight: 600;
       letter-spacing: 0.4px;
 
-      .artLogo { width: 44px; height: 44px; object-fit: contain; filter: brightness(0) invert(1); }
+      .artLogo { width: 44px; height: 44px; object-fit: contain; }
     }
   }
 

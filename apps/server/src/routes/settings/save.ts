@@ -7,6 +7,7 @@ import { maxSystemPromptLength } from "@/agent/runtime/prompt";
 import { t } from "@/lib/i18n";
 import { accountProviderSchema, providerSchema } from "@/utils/ai";
 import { nodeToolPermissionsSchema } from "@toonflow/tool-canvas/runtime";
+import { applyHaishuyunPreset } from "@/lib/haishuyun";
 
 const router = Router();
 let saveQueue = Promise.resolve();
@@ -47,6 +48,7 @@ export default router.put("/", validateFields({ expectedRevision: z.number().int
       return { aiModels: await u.ai.listAiModels(), nodeMenu: u.conf.get("settings.general.nodeMenu") ?? null, multiTenantEnabled: u.multiTenant.isEnabled() };
     }
     u.removeLegacySettings(settings);
+    applyHaishuyunPreset(settings);
     u.cleanNodeMenuSettings(settings);
     const previousSettings = u.conf.get("settings", {});
     const previousAccount = previousSettings.toonflowAccount as { token?: unknown } | null | undefined;

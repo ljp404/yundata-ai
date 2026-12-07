@@ -1,6 +1,6 @@
 <template>
   <div class="accountPanel">
-    <div v-if="account" class="overview" :aria-busy="overviewLoading">
+    <div v-if="account && !authOnly" class="overview" :aria-busy="overviewLoading">
       <section class="profileCard" aria-label="当前账户">
         <div class="profileIcon"><img :src="logoUrl" alt="Toonflow" /></div>
         <div class="profileInfo">
@@ -146,7 +146,7 @@
         </el-form>
       </div>
     </section>
-    <forgotPasswordDialog v-if="!account" v-model="forgotPasswordVisible" :phone="loginForm.account" @reset="onPasswordReset" />
+    <forgotPasswordDialog v-if="!account || authOnly" v-model="forgotPasswordVisible" :phone="loginForm.account" @reset="onPasswordReset" />
   </div>
 </template>
 
@@ -172,7 +172,7 @@ type AccountData = {
   contact?: string;
 };
 
-const props = withDefaults(defineProps<{ visible?: boolean }>(), { visible: true });
+const props = withDefaults(defineProps<{ visible?: boolean; authOnly?: boolean }>(), { visible: true, authOnly: false });
 const emit = defineEmits<{ loggedIn: [] }>();
 const account = computed<AccountData | null>(() => {
   const saved = settings.value.toonflowAccount as Partial<Login> | null | undefined;
@@ -287,6 +287,7 @@ async function refreshUsage() {
 }
 
 function refreshOverview() {
+  if (props.authOnly) return;
   void refreshPreview();
   void refreshUsage();
 }
@@ -301,7 +302,7 @@ function refreshAccount() {
 }
 
 async function refreshCaptcha() {
-  if (props.visible === false || account.value || authTab.value !== "login") return;
+  if (props.visible === false || (account.value && !props.authOnly) || authTab.value !== "login") return;
   captchaRequest?.abort();
   const request = new AbortController();
   captchaRequest = request;
@@ -401,7 +402,7 @@ function clearForms() {
 }
 
 watch([() => props.visible, account], ([visible, currentAccount]) => {
-  if (visible === false || currentAccount) {
+  if (visible === false || (currentAccount && !props.authOnly)) {
     forgotPasswordVisible.value = false;
     clearForms();
     authTab.value = "login";

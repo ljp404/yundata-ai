@@ -1,7 +1,9 @@
 <template>
-  <el-dialog
+  <component
+    :is="inline ? 'section' : ElDialog"
     v-model="visible"
     class="providerDialog"
+    :class="{ inlineProvider: inline }"
     :title="provider ? '编辑供应商' : '添加供应商'"
     :width="provider ? 'min(760px, calc(100vw - 32px))' : 'min(960px, calc(100vw - 32px))'"
     alignCenter
@@ -51,7 +53,7 @@
         <section v-else class="providerContent">
           <el-form ref="providerForm" :model="form" :rules="rules" labelPosition="top" :disabled="saving" class="customProviderForm">
             <h4 class="sectionTitle">连接配置</h4>
-            <div class="formGrid">
+            <div v-if="!inline" class="formGrid">
               <el-form-item label="Provider ID" prop="id"><el-input v-model="form.id" placeholder="例如 myProvider" /></el-form-item>
               <el-form-item label="显示名称" prop="label"><el-input v-model="form.label" placeholder="供应商的显示名称" /></el-form-item>
               <el-form-item label="API 地址" prop="apiUrl" required><el-input v-model="form.apiUrl" dir="ltr" placeholder="https://api.example.com/v1" /></el-form-item>
@@ -62,7 +64,7 @@
               </el-form-item>
             </div>
             <el-form-item label="API 密钥" prop="apiKey">
-              <el-input v-model="form.apiKey" type="password" dir="ltr" showPassword autocomplete="off" placeholder="本地无鉴权服务可留空" />
+              <el-input v-model="form.apiKey" type="password" dir="ltr" showPassword autocomplete="off" :placeholder="inline ? '请输入海数云 API 密钥' : '本地无鉴权服务可留空'" />
             </el-form-item>
             <el-form-item label="自定义请求头" prop="headers" class="requestHeaders">
               <div class="headersEditor">
@@ -162,13 +164,16 @@
         </section>
       </el-scrollbar>
     </div>
-    <template #footer>
+    <div v-if="inline" class="inlineActions">
+      <el-button type="primary" :loading="saving" :disabled="fetching" @click="submitProvider">保存修改</el-button>
+    </div>
+    <template v-if="!inline" #footer>
       <el-button :disabled="saving || builtinSaving" @click="visible = false">取消</el-button>
       <el-button type="primary" :loading="saving || builtinSaving" :disabled="!provider && addMode === 'builtin' ? !builtinForm?.canSubmit : fetching" @click="submitProvider">
         {{ provider ? "保存修改" : "添加供应商" }}
       </el-button>
     </template>
-  </el-dialog>
+  </component>
   <el-dialog v-model="resultsVisible" title="选择要添加的模型" width="min(680px, 92vw)" alignCenter appendToBody destroyOnClose>
     <el-input v-model="modelSearch" clearable :prefixIcon="IconSearch" placeholder="搜索模型 ID 或显示名称" aria-label="搜索模型" />
     <div class="modelResults">
@@ -198,7 +203,7 @@
 import { computed, h, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import axios from "axios";
 import { t } from "@toonflow/i18n/vue";
-import { ElCheckbox, type FormInstance, type FormRules, type Column } from "element-plus";
+import { ElCheckbox, ElDialog, ElMessage, type FormInstance, type FormRules, type Column } from "element-plus";
 import {
   IconPlus,
   IconDownload,
@@ -212,8 +217,9 @@ import { useBuiltinProviders, type BuiltinLanguageProvider } from "@/lib/builtin
 import { modelIcon } from "@toonflow/model-icons";
 import { thinkingLevels, type ThinkingLevel, type ReasoningEfforts } from "@toonflow/server/modelReasoning";
 import addProviderDialog from "./addProviderDialog.vue";
+import { haishuyun } from "@toonflow/server/haishuyun";
 
-const props = defineProps<{ provider?: CustomProvider }>();
+const props = defineProps<{ provider?: CustomProvider; inline?: boolean }>();
 const visible = defineModel<boolean>({ default: false });
 const addMode = ref<"builtin" | "custom">("builtin");
 const { vendors, selectedProvider, activeProvider, listLoading, sourceLoading, listError, sourceError, listRefresh, sourceRefresh } = useBuiltinProviders<BuiltinLanguageProvider>(
@@ -295,7 +301,9 @@ watch(visible, (value) => {
     resetForm();
     if (props.provider) {
       const { models: providerModels, id, label, apiUrl, protocol, apiKey, headers } = props.provider;
-      Object.assign(form, { id, label, apiUrl, protocol, apiKey });
+      Object.assign(form, { id, label, apiUrl, protocol, apiKey }, props.inline ? {
+        id: haishuyun.id, label: haishuyun.label, apiUrl: haishuyun.apiUrl, protocol: haishuyun.protocol,
+      } : {});
       form.headers = Object.entries(headers ?? {}).map(([name, value]) => ({ key: crypto.randomUUID(), name, value }));
       models.value = providerModels.map((item) => ({ ...item, key: crypto.randomUUID() }));
     }
@@ -492,7 +500,8 @@ async function addProvider() {
         ? existing!.map(item => item.id === providerId ? { ...item, ...updatedProvider } : item)
         : [...(existing ?? []), updatedProvider] };
     });
-    visible.value = false;
+    if (props.inline) ElMessage.success("设置已保存");
+    else visible.value = false;
   } catch (error) {
     formError.value = error instanceof Error ? error.message : "保存失败，请重试；当前填写的内容已保留";
   } finally {
@@ -504,6 +513,11 @@ async function addProvider() {
 <style lang="scss" src="../../providerDialog.scss"></style>
 
 <style lang="scss" scoped>
+.inlineActions { display: flex; justify-content: flex-end; margin-top: 20px; }
+.inlineProvider {
+  :deep(.providerLayout) { height: auto; }
+  :deep(.providerDetails) { height: auto; }
+}
 .customProviderForm {
   .requestHeaders {
     .headersEditor {

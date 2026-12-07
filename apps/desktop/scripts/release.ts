@@ -27,6 +27,9 @@ const releaseDir = join(releasesDir, version);
 const artifactDir = resolve(projectDir, desktopConfig.build.artifactFolder);
 const prefix = `stable-${platform}-${process.arch}`;
 const manifestName = `${prefix}-update.json`;
+if (!desktopConfig.release.baseUrl && !values.initial) {
+  throw new Error("请设置 GITHUB_REPOSITORY 为你们的 GitHub 仓库（所有者/yundata-ai），或使用 --initial 构建本地首版。");
+}
 const manifestUrl = `${desktopConfig.release.baseUrl.replace(/\/+$/, "")}/${manifestName}`;
 if (existsSync(releaseDir)) throw new Error(`版本已保留，请使用新版本号：${releaseDir}`);
 
@@ -123,7 +126,7 @@ if (isMac) {
     await writeAtomic(join(artifactDir, manifestName), JSON.stringify(manifest));
   }
 }
-else names.push(`toonflow-${version}${process.arch === "arm64" ? "-win-arm64" : ""}-Setup.exe`);
+else names.push(`YUNDATA-AI-${version}-win-${process.arch}-Setup.exe`);
 if (previousHash) names.push(`${prefix}-${previousHash}.patch`);
 for (const name of names) {
   if (!existsSync(join(artifactDir, name))) throw new Error(`构建产物缺失，未创建发布快照：${name}`);

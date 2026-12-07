@@ -7,14 +7,6 @@
             {{ label }}
           </button>
         </nav>
-        <div class="marketLinks">
-          <el-button tag="a" href="https://api.toonflow.net/console/plugIn" target="_blank" rel="noopener noreferrer" size="small" text :icon="IconExternalLink">
-            网页版市场
-          </el-button>
-          <el-button tag="a" href="https://qcn7xdsqgc4z.feishu.cn/docx/KNBNd9naqolsy6xjAOCcEAkqnRd" target="_blank" rel="noopener noreferrer" size="small" text :icon="IconBook">
-            开发者文档
-          </el-button>
-        </div>
       </div>
       <div v-if="isMarketTab || activeTab === 'installed'" class="marketControls">
         <form class="marketSearch" role="search" @submit.prevent="applySearch">
@@ -22,13 +14,17 @@
           <el-button size="small" nativeType="submit">搜索</el-button>
         </form>
         <div class="marketActions">
+          <el-button v-if="canSyncMarket" size="small" :icon="IconRefresh" :loading="syncingMarket" @click="syncMarket">
+            同步
+          </el-button>
           <el-button
+            v-if="canSyncMarket"
             size="small"
             type="primary"
             plain
             :icon="IconCloudUpload"
             :disabled="!accountToken"
-            :title="accountToken ? '上传插件到市场' : '请先在账号与余额中登录'"
+            title="上传插件到市场"
             @click="openUpload()">上传插件</el-button>
           <template v-if="activeTab === 'installed'">
             <el-button size="small" type="primary" :icon="IconUpload" :loading="installing" aria-label="安装本地插件" @click="pluginFileInput?.click()">
@@ -62,7 +58,7 @@
           </button>
         </div>
         <div class="filterOptions">
-          <div class="personalFilters" role="group" aria-label="我的插件">
+          <div v-if="canSyncMarket && accountToken" class="personalFilters" role="group" aria-label="我的插件">
             <button class="filterButton" type="button" :aria-pressed="selectedType === 'collection'" @click="selectedType = 'collection'">收藏</button>
             <button class="filterButton" type="button" :aria-pressed="selectedType === 'my'" @click="selectedType = 'my'">我的</button>
           </div>
@@ -71,6 +67,9 @@
       </div>
     </div>
 
+    <el-dialog v-if="marketLoginVisible" v-model="marketLoginVisible" title="官方账号登录" width="min(640px, 95vw)" appendToBody destroyOnClose>
+      <marketAccount :visible="marketLoginVisible" authOnly @loggedIn="onMarketLoggedIn" />
+    </el-dialog>
     <ffmpeg v-if="activeTab === 'ffmpeg'" :visible />
     <mcpServers v-else-if="activeTab === 'mcp'" :visible />
     <localModels v-else-if="activeTab === 'localModels'" :visible />
@@ -82,7 +81,6 @@
         </el-alert>
         <p v-if="checkingPluginExistence" class="listStatus" role="status">正在检查插件是否已在市场中…</p>
       </template>
-      <el-alert v-else-if="!accountToken" class="loadError" title="请先在账号与余额中登录 Toonflow 账号，再浏览和收藏插件。" type="info" :closable="false" showIcon />
       <el-alert v-else-if="marketError" class="loadError" :title="marketError" type="error" :closable="false" showIcon>
         <el-button size="small" @click="marketRefreshKey++">重试</el-button>
       </el-alert>
@@ -180,7 +178,7 @@
             <el-text v-else type="info" size="small">{{ plugin.type === 'agent' && !agentMarketEnabled ? '测试阶段，暂未开放' : '暂不支持安装' }}</el-text>
             <div v-if="plugin.state === 1 || selectedType === 'my'" class="pluginActions">
               <component
-                v-if="plugin.state === 1"
+                v-if="canSyncMarket && accountToken && plugin.state === 1"
                 :is="plugin.isCollected ? IconStarFilled : IconStar"
                 class="collectionIcon"
                 :size="18"
@@ -280,11 +278,11 @@
         </el-card>
       </div>
       <p v-if="activeTab === 'installed' ? loading : marketLoading" class="listStatus" role="status">正在加载插件…</p>
-      <p v-else-if="!visiblePlugins.length && (isMarketTab ? accountToken && !marketError : !visibleLoadErrors.length)" class="listStatus">
+      <p v-else-if="!visiblePlugins.length && (isMarketTab ? !marketError : !visibleLoadErrors.length)" class="listStatus">
         {{ activeTab === "installed" ? "暂无符合条件的已安装插件" : selectedType === "collection" ? "暂无符合条件的收藏插件" : selectedType === "my" ? "暂无符合条件的已上传插件" : "未找到相关插件" }}
       </p>
       <el-pagination
-        v-if="isMarketTab && accountToken && !marketError"
+        v-if="isMarketTab && !marketError"
         v-model:currentPage="marketPage"
         class="marketPagination"
         :pageSize="marketPageSize"
@@ -363,7 +361,7 @@ import { translate } from "@toonflow/i18n/vue";
 import axios from "axios";
 import parse from "semver/functions/parse";
 import { computed, defineAsyncComponent, markRaw, onMounted, onBeforeUnmount, ref, watch } from "vue";
-import { IconBox, IconBook, IconTool, IconFileText, IconExternalLink, IconSparkles2, IconUpload, IconCloudUpload, IconShare, IconStar, IconStarFilled, IconLink, IconSettings, IconCopy } from "@tabler/icons-vue";
+import { IconBox, IconBook, IconTool, IconFileText, IconSparkles2, IconUpload, IconCloudUpload, IconShare, IconStar, IconStarFilled, IconLink, IconSettings, IconCopy, IconRefresh } from "@tabler/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { toonflowAccountToken as accountToken } from "@/stores/settings";
 import http from "@/lib/http";
@@ -385,6 +383,47 @@ import type { Plugin, PluginType } from "./types";
 import { installPluginFile } from "../../installPluginFile";
 
 const { visible = true } = defineProps<{ visible?: boolean }>();
+const marketAccount = defineAsyncComponent(() => import("../account/index.vue"));
+const canSyncMarket = ref(false);
+const syncingMarket = ref(false);
+const marketLoginVisible = ref(false);
+onMounted(async () => {
+  try {
+    const status = await http<{ canSync: boolean }>({ method: "GET", url: "/api/plugins/marketStatus" });
+    canSyncMarket.value = status.canSync;
+  } catch (error) {
+    ElMessage.error(errorMessage(error, "读取本地插件目录失败"));
+  }
+});
+
+async function syncMarket() {
+  if (!canSyncMarket.value || syncingMarket.value) return;
+  if (!accountToken.value) {
+    marketLoginVisible.value = true;
+    return;
+  }
+  syncingMarket.value = true;
+  try {
+    const result = await http<{ total: number }>({
+      method: "POST", url: "/api/plugins/syncMarket", timeout: 0,
+      headers: { Authorization: `Bearer ${accountToken.value}` },
+    });
+    activeTab.value = "discover";
+    selectedType.value = "all";
+    marketRefreshKey.value++;
+    ElMessage.success(`已同步 ${result.total} 个插件，桌面打包将自动包含本地目录和安装包`);
+  } catch (error) {
+    if (error instanceof Error && "status" in error && error.status === 401) marketLoginVisible.value = true;
+    ElMessage.error(errorMessage(error, "同步失败，原有本地目录已保留"));
+  } finally {
+    syncingMarket.value = false;
+  }
+}
+
+function onMarketLoggedIn() {
+  marketLoginVisible.value = false;
+  void syncMarket();
+}
 // ACT: Agent 插件市场仍在测试，暂时关闭入口。
 const agentMarketEnabled = false;
 const pluginTypes = {
@@ -526,7 +565,7 @@ const visiblePlugins = computed(() => {
   );
 });
 function canUploadLocalPlugin(plugin: Plugin) {
-  return !!accountToken.value && !plugin.builtin && !plugin.loadError && canManageTools.value
+  return canSyncMarket.value && !!accountToken.value && !plugin.builtin && !plugin.loadError && canManageTools.value
     && (plugin.type !== "ext" || plugin.canManage === true)
     && (plugin.type !== "agent" || (agentMarketEnabled && plugin.kind === "local" && canManageAgents.value));
 }
@@ -595,7 +634,10 @@ function hasMissingConfig(plugin: Plugin) {
   });
 }
 
-watch([activeTab, accountToken], () => { marketPage.value = 1; });
+watch([activeTab, accountToken], () => {
+  marketPage.value = 1;
+  if (!accountToken.value && ["collection", "my"].includes(selectedTypes.value.discover)) selectedTypes.value.discover = "all";
+});
 
 watch(
   () => [visible, activeTab.value, selectedTypes.value.discover, marketPage.value, appliedQuery.value, marketRefreshKey.value, accountToken.value],
@@ -604,7 +646,7 @@ watch(
     marketError.value = "";
     marketPlugins.value = [];
     const token = accountToken.value;
-    if (!visible || !isMarketTab.value || !token) {
+    if (!visible || !isMarketTab.value) {
       marketTotal.value = 0;
       return;
     }
@@ -620,7 +662,7 @@ watch(
           type: selectedTypes.value.discover,
           ...(appliedQuery.value ? { searchKeyword: appliedQuery.value } : {}),
         },
-        signal: controller.signal, headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal, headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
       if (controller.signal.aborted || accountToken.value !== token) return;
       marketTotal.value = pageData.total;
@@ -711,7 +753,7 @@ watch(
     pluginExistenceError.value = "";
     checkingPluginExistence.value = false;
     const token = accountToken.value;
-    if (!visible || activeTab.value !== "installed" || loading.value || !token || !localUploadCandidates.value.length) return;
+    if (!visible || !canSyncMarket.value || activeTab.value !== "installed" || loading.value || !token || !localUploadCandidates.value.length) return;
     const controller = new AbortController();
     onCleanup(() => controller.abort());
     const plugins = localUploadCandidates.value.map(plugin => ({ type: plugin.type, identifier: plugin.name }));
@@ -833,7 +875,9 @@ async function installMarketPlugin(plugin: Plugin) {
   if (action === "已安装") return;
   pendingPlugins.value.add(plugin.key);
   try {
-    const { data } = await axios.post(`/api/${path}/install`, { url: plugin.url, fileName: plugin.fileName, version: plugin.version, identifier: plugin.name }, { headers: requestHeaders });
+    const { data } = plugin.url === "/api/plugins/installMarket"
+      ? await axios.post("/api/plugins/installMarket", { id: plugin.id }, { headers: requestHeaders })
+      : await axios.post(`/api/${path}/install`, { url: plugin.url, fileName: plugin.fileName, version: plugin.version, identifier: plugin.name }, { headers: requestHeaders });
     if (data.code !== 200) throw new Error(data.message || "安装插件失败");
     if (typeof data.data?.name !== "string" || !data.data.name.trim()) throw new Error("安装接口未返回有效的插件名称，请先检查插件列表，确认插件是否已安装。");
     window.dispatchEvent(new CustomEvent("toonflow:plugin-installed", { detail: { type: plugin.type, name: data.data.name } }));

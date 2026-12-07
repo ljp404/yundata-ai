@@ -4,7 +4,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import logoUrl from "@toonflow/assets/logo.svg";
+import logoUrl from "@toonflow/assets/brandLogo.png";
 
 type FogPoint = { x: number; y: number; nx: number; ny: number; ink: number; halo: number; variation: number; pixelIndex: number };
 type LogoMask = { pixels: Uint8ClampedArray; halo: Uint8ClampedArray };
@@ -62,7 +62,13 @@ function sampleLogo(): LogoMask | undefined {
   maskContext.drawImage(image, left / maskSize * image.naturalWidth, top / maskSize * image.naturalHeight,
     (right - left + 1) / maskSize * image.naturalWidth, (bottom - top + 1) / maskSize * image.naturalHeight,
     (maskSize - logoWidth) / 2, (maskSize - logoHeight) / 2, logoWidth, logoHeight);
-  pixels = maskContext.getImageData(0, 0, maskSize, maskSize).data;
+  const maskImage = maskContext.getImageData(0, 0, maskSize, maskSize);
+  pixels = maskImage.data;
+  // 品牌位图的白色背景与白色图案留空，仅用蓝色主体生成颗粒遮罩。
+  for (let index = 0; index < pixels.length; index += 4) {
+    pixels[index + 3] = Math.round(pixels[index + 3]! * (1 - Math.min(pixels[index]!, pixels[index + 1]!, pixels[index + 2]!) / 255));
+  }
+  maskContext.putImageData(maskImage, 0, 0);
   const blurred = document.createElement("canvas");
   blurred.width = blurred.height = maskSize;
   const blurredContext = blurred.getContext("2d");

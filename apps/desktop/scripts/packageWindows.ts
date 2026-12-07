@@ -13,7 +13,7 @@ const projectDir = realpathSync(resolve(import.meta.dirname, "../../.."));
 process.chdir(projectDir);
 const nsisDir = resolve("build/desktop/nsis");
 const artifactDir = resolve(desktopConfig.build.artifactFolder);
-const installerName = `toonflow-${desktopConfig.app.version}${process.arch === "arm64" ? "-win-arm64" : ""}-Setup.exe`;
+const installerName = `YUNDATA-AI-${desktopConfig.app.version}-win-${process.arch}-Setup.exe`;
 const outputFile = join(artifactDir, installerName);
 const installerDir = resolve("apps/desktop/installer");
 const appIcon = resolve("packages/assets/logo.ico");
@@ -46,7 +46,7 @@ const stagingDir = mkdtempSync(join(nsisDir, "payload"));
 const tarFile = join(stagingDir, "app.tar");
 const installerTar = join(stagingDir, "installerPayload.tar");
 const updateHelper = join(stagingDir, "updateHelper.exe");
-const runtimeDownloader = join(stagingDir, "runtimeDownloader.exe");
+const bundledRuntime = join(stagingDir, "bun.exe");
 const stagedOutputFile = join(stagingDir, installerName);
 try {
   const archive = await file(join(artifactDir, manifest.artifact.file)).arrayBuffer();
@@ -63,7 +63,10 @@ try {
   if (!vcRuntimeFiles.every(name => archiveEntries.includes(`${dirname(runtimeMember)}/${name}`))) {
     throw new Error("更新归档缺少 VC++ 运行库，请安装 Visual Studio C++ 生成工具后重新运行 package:desktop。");
   }
-  // ACT: 旧客户端更新助手只有 120 秒启动预算，更新归档仍保留 Bun；仅 NSIS 排除运行时。
+  // ACT: Bun 由 NSIS 单独释放，避免增加安装解压助手的耗时，也不在安装时下载。
+  const { stdout: runtimeBinary } = await $`tar.exe -xOf ${tarFile} ${runtimeMember}`.quiet();
+  if (!runtimeBinary.length) throw new Error("安装包的 Bun 运行时为空。");
+  await write(bundledRuntime, runtimeBinary);
   // ACT: USTAR 不生成 PAX 编码声明；超出其路径或单文件 8 GiB 上限时直接失败，不回退到 PAX。
   await $`tar.exe -cf ${installerTar} --format=ustar --options hdrcharset=UTF-8 --exclude ${runtimeMember} ${`@${tarFile}`}`.quiet();
   // USTAR 头不带编码声明，读取时同样指定 UTF-8，与原 PAX 归档的成员名按同一字符集列出。
@@ -74,7 +77,7 @@ try {
     throw new Error("安装归档成员不一致，必须仅移除 Bun 并保留其他应用文件。");
   }
   // ACT: 安装器使用归档中的同一份助手；只读取指定成员的字节，不解压归档路径或链接。
-  const helpers = ["startupLauncher.exe", "protocolLauncher.exe", "saveFileDialog.exe", "updateHelper.exe", "runtimeDownloader.exe"];
+  const helpers = ["startupLauncher.exe", "protocolLauncher.exe", "saveFileDialog.exe", "updateHelper.exe"];
   for (const name of helpers) {
     const member = `${desktopConfig.app.name.replace(/\s/g, "")}/Resources/app/${name}`;
     const { stdout } = await $`tar.exe -xOf ${tarFile} ${member}`.quiet();
@@ -195,7 +198,7 @@ foreach ($path in @(${helpers.map(name => quotePowerShell(join(stagingDir, name)
   const signingArgs = process.env.windowsSigningThumbprint?.trim()
     ? [`/DwindowsSignCommand="${process.execPath}" "${join(import.meta.dirname, "signWindows.ts")}"`]
     : [];
-  await $`${makensis} /INPUTCHARSET UTF8 ${signingArgs} /DwebView2Dir=${webViewDir} /DrunningChecker=${runningChecker} /DupdateHelper=${updateHelper} /DruntimeDownloader=${runtimeDownloader} /DappIcon=${appIcon} /DappVersion=${
+  await $`${makensis} /INPUTCHARSET UTF8 ${signingArgs} /DwebView2Dir=${webViewDir} /DrunningChecker=${runningChecker} /DupdateHelper=${updateHelper} /DbundledRuntime=${bundledRuntime} /DappIcon=${appIcon} /DappVersion=${
     desktopConfig.app.version
   } /DappArch=${process.arch} /DappIdentifier=${desktopConfig.app.identifier} /DappTar=${installerTar} /DappHash=${manifest.hash} /DoutputFile=${stagedOutputFile} /DinitializeInstallScript=${initializeInstallScript} ${join(installerDir, "installer.nsi")}`;
   await signWindows([stagedOutputFile]);

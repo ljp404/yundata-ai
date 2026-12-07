@@ -6,10 +6,7 @@ import type { DesktopRuntime, desktopUpdateAttempt, updateSnapshot } from "@/typ
 import { msg, translateError, translateMessage } from "@/lib/i18n";
 import { messageError } from "@toonflow/i18n/errors";
 
-const updateBaseUrls = {
-  official: "https://api.toonflow.net/web/version/desktopUpdates",
-  github: "https://github.com/HBAI-Ltd/Toonflow-app/releases/latest/download",
-};
+const releaseBaseUrlPattern = /^https:\/\/github\.com\/[\w-]+\/yundata-ai\/releases\/latest\/download$/i;
 const updateRuntimeId = crypto.randomUUID();
 let cancelledUpdateAttempt: string | undefined;
 
@@ -61,7 +58,7 @@ function getInstallFailure(local: Awaited<ReturnType<DesktopRuntime["updater"]["
     currentVersion: local.version,
     currentHash: local.hash,
     message: translateMessage(message),
-    downloadUrl: "https://github.com/HBAI-Ltd/Toonflow-app/releases/latest",
+    downloadUrl: local.baseUrl.replace(/\/download$/, ""),
   };
 }
 
@@ -81,25 +78,6 @@ export function isValidUpdateUrl(value: unknown): value is string {
   if (typeof value !== "string" || !value || value.length > 2048 || value.trim() !== value || !URL.canParse(value)) return false;
   const url = new URL(value);
   return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password && !url.search && !url.hash;
-}
-
-function getUpdateBaseUrl(): string {
-  const settings = conf.get("settings", {});
-  if (settings.desktopUpdateSource === "github") return updateBaseUrls.github;
-  if (settings.desktopUpdateSource === "custom" && isValidUpdateUrl(settings.desktopUpdateCustomUrl)) return settings.desktopUpdateCustomUrl;
-  return updateBaseUrls.official;
-}
-
-async function withUpdateSource<T>(updater: DesktopRuntime["updater"], updateBaseUrl: string, run: () => Promise<T>) {
-  // ACT: SDK 和 Windows 更新器均返回缓存对象；只在互斥的更新操作期间覆盖地址。
-  const info = await updater.getLocalInfo();
-  const baseUrl = info.baseUrl;
-  info.baseUrl = updateBaseUrl;
-  try {
-    return await run();
-  } finally {
-    info.baseUrl = baseUrl;
-  }
 }
 
 async function assertUpdateVersion(updater: DesktopRuntime["updater"], state: DesktopState) {
@@ -142,8 +120,13 @@ export async function getDesktopUpdate(req: Request): Promise<updateSnapshot> {
   const state = getDesktopState(req);
   const local = await updater.getLocalInfo();
   const { version, channel, hash } = local;
+  const updatesEnabled = channel !== "dev" && releaseBaseUrlPattern.test(local.baseUrl);
+  if (!updatesEnabled) return {
+    version, channel, hash, updatesEnabled, latestVersion: "", latestHash: "", error: "",
+    updateAvailable: false, updateReady: false, updating: false, canUpdate: false,
+  };
   const update = updater.updateInfo();
-  const updateBaseUrl = getUpdateBaseUrl();
+  const updateBaseUrl = local.baseUrl;
   const validUpdate = state.checkedBaseUrl === updateBaseUrl;
   const applyError = state.applyingUpdate && state.updateHandoffComplete ? update?.error : undefined;
   const installFailure = getInstallFailure(local, applyError);
@@ -151,7 +134,7 @@ export async function getDesktopUpdate(req: Request): Promise<updateSnapshot> {
   // ACT: 安装失败跨重启保留，不被切换更新源或普通联网错误覆盖。
   const error = installFailure?.message || (state.lastBaseUrl === updateBaseUrl ? state.updateError || (validUpdate ? update?.error || "" : "") : "") || update?.installError || "";
   return {
-    version, channel, hash,
+    version, channel, hash, updatesEnabled,
     latestVersion: validUpdate ? update?.version || "" : "",
     latestHash: validUpdate ? update?.hash || "" : "",
     error: translateError(error),
@@ -167,16 +150,16 @@ export async function getDesktopUpdate(req: Request): Promise<updateSnapshot> {
 
 export async function checkDesktopUpdate(req: Request): Promise<void> {
   const { updater } = getDesktopRuntime(req);
+  const updateBaseUrl = await getUpdateBaseUrl(updater);
   const state = getDesktopState(req);
   if (state.checkingUpdate || state.downloadingUpdate || state.applyingUpdate)
     throw Object.assign(new Error("更新操作正在执行，请稍后再试。"), { status: 409 });
   state.checkingUpdate = true;
   state.updateError = "";
-  const updateBaseUrl = getUpdateBaseUrl();
   state.checkedBaseUrl = undefined;
   state.lastBaseUrl = updateBaseUrl;
   try {
-    state.updateError = (await withUpdateSource(updater, updateBaseUrl, () => updater.checkForUpdate())).error || "";
+    state.updateError = (await updater.checkForUpdate()).error || "";
     if (!state.updateError) {
       await assertUpdateVersion(updater, state);
       state.checkedBaseUrl = updateBaseUrl;
@@ -190,12 +173,12 @@ export async function checkDesktopUpdate(req: Request): Promise<void> {
 
 export async function downloadDesktopUpdate(req: Request): Promise<void> {
   const { updater } = getDesktopRuntime(req);
+  const updateBaseUrl = await getUpdateBaseUrl(updater);
   const state = getDesktopState(req);
   if (!updater.downloadUpdate || !updater.applyUpdate)
     throw Object.assign(new Error("当前客户端不支持应用内更新，请下载安装包。"), { status: 400 });
   if (state.checkingUpdate || state.downloadingUpdate || state.applyingUpdate)
     throw Object.assign(new Error("更新操作正在执行，请稍后再试。"), { status: 409 });
-  const updateBaseUrl = getUpdateBaseUrl();
   if (state.checkedBaseUrl !== updateBaseUrl)
     throw Object.assign(new Error("更新源已切换，请重新检查更新。"), { status: 400 });
   if (!updater.updateInfo()?.updateAvailable)
@@ -219,7 +202,7 @@ export async function downloadDesktopUpdate(req: Request): Promise<void> {
         state.updateProgress = { ...state.updateProgress, phase: "preparing", received: state.updateProgress?.received ?? 0 };
       }
     });
-    await withUpdateSource(updater, updateBaseUrl, () => updater.downloadUpdate!());
+    await updater.downloadUpdate();
     const update = updater.updateInfo();
     if (update?.error || !update?.updateReady) throw new Error(update?.error || "更新包尚未准备完成，请重试。");
     await assertUpdateVersion(updater, state);
@@ -235,12 +218,12 @@ export async function downloadDesktopUpdate(req: Request): Promise<void> {
 
 export async function applyDesktopUpdate(req: Request): Promise<void> {
   const { updater } = getDesktopRuntime(req);
+  const updateBaseUrl = await getUpdateBaseUrl(updater);
   const state = getDesktopState(req);
   if (!updater.downloadUpdate || !updater.applyUpdate)
     throw Object.assign(new Error("当前客户端不支持应用内更新，请下载安装包。"), { status: 400 });
   if (state.checkingUpdate || state.downloadingUpdate || state.applyingUpdate)
     throw Object.assign(new Error("更新操作正在执行，请稍后再试。"), { status: 409 });
-  const updateBaseUrl = getUpdateBaseUrl();
   if (state.checkedBaseUrl !== updateBaseUrl)
     throw Object.assign(new Error("更新源已切换，请重新检查更新。"), { status: 400 });
   if (!updater.updateInfo()?.updateReady)
@@ -255,7 +238,7 @@ export async function applyDesktopUpdate(req: Request): Promise<void> {
     if (!target?.version || !target.hash) throw new Error("更新包缺少目标版本或构建号，请重新下载。");
     if (updater.usesSystemInstaller) {
       // 用户可在系统安装器中取消或稍后安装，打开窗口就释放互斥，允许再次打开。
-      await withUpdateSource(updater, updateBaseUrl, () => updater.applyUpdate!());
+      await updater.applyUpdate();
       state.applyingUpdate = false;
       return;
     }
@@ -263,7 +246,7 @@ export async function applyDesktopUpdate(req: Request): Promise<void> {
     attempt = { attemptId: crypto.randomUUID(), runtimeId: updateRuntimeId, channel: local.channel, targetVersion: target.version, targetHash: target.hash };
     // ACT: SDK 可能直接退出进程，必须在交接前写入 app 外的数据目录。
     conf.set("desktopUpdateAttempt", attempt);
-    await withUpdateSource(updater, updateBaseUrl, () => updater.applyUpdate!());
+    await updater.applyUpdate();
     const error = updater.updateInfo()?.error;
     if (error) throw new Error(error);
     state.updateHandoffComplete = true;
@@ -287,4 +270,11 @@ export async function applyDesktopUpdate(req: Request): Promise<void> {
     state.applyingUpdate = false;
     throw error;
   }
+}
+
+async function getUpdateBaseUrl(updater: DesktopRuntime["updater"]) {
+  const { channel, baseUrl } = await updater.getLocalInfo();
+  if (channel === "dev" || !releaseBaseUrlPattern.test(baseUrl))
+    throw Object.assign(new Error("当前构建未配置版本更新。"), { status: 403 });
+  return baseUrl;
 }

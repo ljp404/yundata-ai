@@ -1,5 +1,6 @@
 <template>
-  <el-dialog
+  <component
+    :is="inline ? 'section' : ElDialog"
     v-model="visible"
     :title="`编辑媒体供应商：${provider?.label ?? ''}`"
     width="min(800px, calc(100vw - 32px))"
@@ -10,7 +11,7 @@
     :closeOnPressEscape="!saving"
     :showClose="!saving"
     @closed="formApi = undefined">
-    <div class="providerEditor">
+    <div class="providerEditor" :class="{ inlineProvider: inline }">
       <messageMarkdown v-if="provider?.readme" class="providerReadme" :content="provider.readme" />
       <form-create v-model="formValues" v-model:api="formApi" :rule="formRules" :option="formOptions" />
       <div class="modelHeader">
@@ -42,7 +43,10 @@
       </div>
     </div>
     <el-alert v-if="formError" class="formError" :title="formError" type="error" :closable="false" showIcon />
-    <template #footer>
+    <div v-if="inline" class="inlineActions">
+      <el-button type="primary" :icon="IconDeviceFloppy" :loading="saving" :disabled="!formApi" @click="saveModels">保存</el-button>
+    </div>
+    <template v-if="!inline" #footer>
       <el-button :disabled="saving" @click="visible = false">取消</el-button>
       <el-button type="primary" :icon="IconDeviceFloppy" :loading="saving" :disabled="!formApi" @click="saveModels">保存</el-button>
     </template>
@@ -52,7 +56,7 @@
       :model="editingModelIndex === undefined ? undefined : models[editingModelIndex]"
       :models="models"
       @confirmed="confirmModel" />
-  </el-dialog>
+  </component>
   <el-dialog v-model="testVisible" :title="`测试媒体模型：${testProvider?.label ?? ''}`" width="min(1120px, calc(100vw - 32px))" alignCenter appendToBody destroyOnClose :closeOnClickModal="false">
     <div class="modelTestBody">
       <providerTestPanel v-if="testVisible && testProvider" :source="testSource" :provider="testProvider" :config="testConfig" :modelId="testModelId" :models="testProvider.models" />
@@ -73,8 +77,9 @@ import type { MediaProvider, MediaProviderModel } from "@toonflow/provider-web/t
 import { settings, saveSettings } from "@/stores/settings";
 import { invalidateNodeModels } from "@toonflow/nodes-scaffold/nodeAi";
 import providerTestPanel from "./providerTestPanel.vue";
+import { ElDialog, ElMessage } from "element-plus";
 
-const { provider } = defineProps<{ provider?: MediaProvider }>();
+const { provider, inline } = defineProps<{ provider?: MediaProvider; inline?: boolean }>();
 const modelEditorDialog = shallowRef<Component>();
 const visible = defineModel<boolean>({ default: false });
 const emit = defineEmits<{ saved: [provider: MediaProvider] }>();
@@ -215,7 +220,8 @@ async function saveModels() {
     if (!latest) throw new Error("供应商已不存在");
     revision.value = latest.revision;
     emit("saved", latest);
-    visible.value = false;
+    if (inline) ElMessage.success("设置已保存");
+    else visible.value = false;
   } catch (error) {
     const message = axios.isAxiosError(error) ? error.response?.data?.message || error.message : error instanceof Error ? error.message : translate("保存失败，请重试");
     formError.value = configSaved ? `模型与连接配置已保存，读取最新模型失败：${message}。请重新打开编辑。`
@@ -232,6 +238,8 @@ async function saveModels() {
   padding: 8px 4px;
   overflow-y: auto;
   overscroll-behavior: contain;
+
+  &.inlineProvider { max-height: none; overflow: visible; }
 
   .providerReadme { margin-bottom: 20px; }
 
@@ -294,5 +302,6 @@ async function saveModels() {
 }
 
 .formError { margin-top: 16px; }
+.inlineActions { display: flex; justify-content: flex-end; margin-top: 20px; }
 .modelTestBody { height: min(660px, calc(100dvh - 160px)); min-height: 0; }
 </style>

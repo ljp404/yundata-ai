@@ -1,4 +1,8 @@
-<img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=Toonflow&fontSize=90&fontColor=ffffff&animation=fadeIn&fontAlignY=50" alt="Toonflow" width="100%" />
+# YUNDATA AI
+
+YUNDATA AI 基于 [Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app) 开发。下文保留上游的功能与使用说明。
+
+当前发布工作流生成 Windows x64 安装包和更新文件。在公开的 `所有者/yundata-ai` GitHub 仓库运行 **Release YUNDATA AI**，填写版本号，也可以推送 `vX.Y.Z` 标签触发。客户端通过这个仓库的 Releases 检查和下载更新。之前禁用更新的版本需要先手动覆盖安装一次。
 
 <p>
   <a href="https://github.com/HBAI-Ltd/Toonflow-app">

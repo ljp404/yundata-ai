@@ -84,7 +84,7 @@ async function readBounded(stream: ReadableStream<Uint8Array>, limit: number, me
   } finally { await reader.cancel().catch(() => {}); }
 }
 
-async function download(url: string, limit: number, label: string, callerSignal?: AbortSignal) {
+export async function downloadPluginFile(url: string, limit: number, label: string, callerSignal?: AbortSignal) {
   label = translateMessage(label);
   let address = remoteAddress(url);
   const timeout = AbortSignal.timeout(30_000);
@@ -485,7 +485,12 @@ export async function installRemotePlugin(type: PluginInstallType, url: string, 
   if (!fileName) invalid(t`下载地址缺少文件名，请使用指向文件的地址，例如 ${examples[type]}`);
   if (fileName.length > 128 || /[\\/]/.test(fileName)) invalid("插件文件名无效，不能包含目录路径或超过 128 字符");
   if (!patterns[type].test(fileName)) invalid(t`下载文件名“${fileName.slice(0, 128)}”不符合 ${type} 类型规范，文件名示例：${examples[type]}；改名后请重新生成下载链接`);
-  const bytes = await download(url, type === "provider" ? 2 * 1024 * 1024 : maxBytes, { node: "节点", ext: "文件扩展", tool: "工具", skill: "技能", provider: "供应商", agent: "团队" }[type], signal);
+  const bytes = await downloadPluginFile(url, type === "provider" ? 2 * 1024 * 1024 : maxBytes, { node: "节点", ext: "文件扩展", tool: "工具", skill: "技能", provider: "供应商", agent: "团队" }[type], signal);
+  return installPluginBytes(type, fileName, bytes, force, marketVersion, signal, marketIdentifier, allowTerminal);
+}
+
+export async function installPluginBytes(type: PluginInstallType, fileName: string, bytes: Uint8Array, force = false, marketVersion?: string, signal?: AbortSignal, marketIdentifier?: string, allowTerminal = false) {
+  if (!bytes.byteLength || bytes.byteLength > maxBytes) invalid("插件文件必须非空且不超过 20 MB", 413);
   signal?.throwIfAborted();
   // ACT: 市场更新以卡片版本比较已安装文件的内部版本；其他入口沿用待安装文件版本。
   let result: { name: string };

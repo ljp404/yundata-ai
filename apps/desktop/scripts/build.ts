@@ -23,7 +23,10 @@ if (mode === "typecheck") {
 if (!["darwin", "win32", "linux"].includes(process.platform) || !["x64", "arm64"].includes(process.arch)) {
   throw new Error("桌面构建需要 Windows、macOS 或 Linux 的 x64/arm64 环境。");
 }
-if (mode === "dev") process.env.TOONFLOW_DATA_DIR = resolve(projectDir, "data");
+if (mode === "dev") {
+  process.env.TOONFLOW_DATA_DIR = resolve(projectDir, "data");
+  process.env.TOONFLOW_PLUGIN_MARKET_SOURCE = resolve(projectDir, "apps/web/public/pluginMarket");
+}
 if (isMac) {
   const startupTarget = process.arch === "x64" ? "macX64" : "macArm64";
   for (const name of ["libthorvg.dylib", "nativeSplash.dylib"]) {

@@ -53,13 +53,11 @@ import {
   IconPhotoVideo,
   IconBuildingStore,
   IconInfoCircle,
-  IconCode,
   IconPlugConnected,
   IconUserCog,
   IconSubtitlesAi,
   IconDevices,
   IconUserCircle,
-  IconUsersGroup,
 } from "@tabler/icons-vue";
 
 const allSettingsPanels = [
@@ -91,12 +89,11 @@ const allSettingsPanels = [
     groupLabel: "其他",
     component: defineAsyncComponent(() => import("./panels/personalization/index.vue")),
   },
-  { id: "developer", label: "开发者选项", icon: IconCode, component: defineAsyncComponent(() => import("./panels/developer/index.vue")) },
-  { id: "multiTenant", label: "多租户能力", icon: IconUsersGroup, component: defineAsyncComponent(() => import("./panels/multiTenant/developmentNotice.vue")) },
   { id: "about", label: "关于", icon: IconInfoCircle, component: defineAsyncComponent(() => import("./panels/about/index.vue")) },
 ];
 const publicAccountPanel = { ...allSettingsPanels[0]!, get label() { return translate("账号"); } };
 const settingsPanels = computed(() => allSettingsPanels.filter(item => {
+  if (item.id === "account") return false;
   if (publicWeb.value && currentUser.value?.role === "user") return ["account", "general", "about"].includes(item.id);
   if (publicWeb.value && ["multiTenant", "deviceLink", "mcp", "developer", "pluginMarket"].includes(item.id)) return false;
   return !multiTenantEnabled.value || !["languageModel", "mediaModel", "developer"].includes(item.id);

@@ -6,12 +6,16 @@ const startupTarget = process.platform === "darwin" ? (process.arch === "x64" ? 
 export const desktopTarget = process.platform === "darwin" ? (process.arch === "x64" ? "macX64" : "macArm64")
   : process.platform === "linux" ? (process.arch === "x64" ? "linuxX64" : "linuxArm64")
   : process.arch === "arm64" ? "windowsArm64" : "";
+const releaseRepository = process.env.GITHUB_REPOSITORY ?? "";
+export const releasePageUrl = /^[\w-]+\/yundata-ai$/i.test(releaseRepository)
+  && (!process.env.GITHUB_SERVER_URL || process.env.GITHUB_SERVER_URL === "https://github.com")
+  ? `https://github.com/${releaseRepository}/releases/latest` : "";
 
 export default {
   app: {
     name: "toonflow",
     identifier: "local.toonflow.desktop",
-    version: process.env.appVersion ?? "2.0.0",
+    version: process.env.appVersion ?? "1.0.0",
     urlSchemes: ["toonflow"],
   },
   build: {
@@ -75,8 +79,7 @@ export default {
     },
   },
   release: {
-    // ACT: 构建基线和补丁固定取 GitHub；客户端更新源由设置单独控制，默认官方源。
-    baseUrl: `${process.env.GITHUB_SERVER_URL || "https://github.com"}/${process.env.GITHUB_REPOSITORY || "HBAI-Ltd/Toonflow-app"}/releases/latest/download`,
+    baseUrl: releasePageUrl ? `${releasePageUrl}/download` : "",
     // ACT: 常规构建不访问更新服务器；release:desktop 显式开启增量构建。
     generatePatch: process.env.generateUpdatePatch === "1",
   },
