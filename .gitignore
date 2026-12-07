@@ -2,7 +2,6 @@ node_modules/
 dist/
 /build/
 /data/
-/apps/web/public/pluginMarket/
 /work/
 /backup/
 .playwright-mcp/
