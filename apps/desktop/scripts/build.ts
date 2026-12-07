@@ -7,6 +7,7 @@ import signWindows from "./signWindows";
 import desktopConfig from "../../../electrobun.config";
 import prepareRuntime from "./prepareRuntime";
 import prepareMacRuntime from "./prepareMacRuntime";
+import { macIconSet } from "../src/desktopIdentity";
 
 const projectDir = resolve(import.meta.dir, "../../..");
 const mode = process.argv[2];
@@ -32,6 +33,16 @@ if (isMac) {
   for (const name of ["libthorvg.dylib", "nativeSplash.dylib"]) {
     if (!existsSync(resolve(projectDir, "packages/startup/assets", startupTarget, name))) {
       throw new Error("缺少当前架构的 macOS 启动库，请先运行 bun packages/startup/scripts/buildMac.ts，再重新构建桌面应用。");
+    }
+  }
+  const iconSet = resolve(projectDir, macIconSet);
+  const brandLogo = resolve(projectDir, "packages/assets/brandLogo.png");
+  mkdirSync(iconSet, { recursive: true });
+  for (const size of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const pixels = size * scale;
+      const output = resolve(iconSet, `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`);
+      await $`/usr/bin/sips --resampleHeightWidth ${pixels} ${pixels} ${brandLogo} --out ${output}`.quiet();
     }
   }
 }
@@ -92,12 +103,22 @@ if (isWindows) {
     `[assembly: AssemblyInformationalVersion("${version}")]`,
     "",
   ].join("\n"));
+  const desktopIdentity = resolve(protocolDir, "desktopIdentity.cs");
+  writeAtomicSync(desktopIdentity, [
+    "internal static class desktopIdentity",
+    "{",
+    `    internal const string identifier = ${JSON.stringify(desktopConfig.app.identifier)};`,
+    `    internal const string urlScheme = ${JSON.stringify(desktopConfig.app.urlSchemes[0])};`,
+    "}",
+    "",
+  ].join("\n"));
+  const nativeMetadata = [assemblyInfo, desktopIdentity];
   await prepareRuntime();
-  await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /out:${resolve(protocolDir, "runtimeDownloader.exe")} ${assemblyInfo} ${resolve(projectDir, "build/desktop/runtime/runtimeConfig.cs")} ${resolve(projectDir, "apps/desktop/native/runtimeDownloader.cs")}`;
+  await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll /out:${resolve(protocolDir, "runtimeDownloader.exe")} ${nativeMetadata} ${resolve(projectDir, "build/desktop/runtime/runtimeConfig.cs")} ${resolve(projectDir, "apps/desktop/native/runtimeDownloader.cs")}`;
   await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Windows.Forms.dll /out:${resolve(protocolDir, "startupLauncher.exe")} ${assemblyInfo} ${resolve(projectDir, "apps/desktop/native/startupLauncher.cs")}`;
-  await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /out:${resolve(protocolDir, "protocolLauncher.exe")} ${assemblyInfo} ${resolve(projectDir, "apps/desktop/native/protocolLauncher.cs")}`;
+  await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll /out:${resolve(protocolDir, "protocolLauncher.exe")} ${nativeMetadata} ${resolve(projectDir, "apps/desktop/native/protocolLauncher.cs")}`;
   await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:${resolve(protocolDir, "saveFileDialog.exe")} ${assemblyInfo} ${resolve(projectDir, "apps/desktop/native/saveFileDialog.cs")}`;
-  await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /reference:Microsoft.CSharp.dll /out:${resolve(protocolDir, "updateHelper.exe")} ${assemblyInfo} ${resolve(projectDir, "apps/desktop/native/updateHelper.cs")}`;
+  await $`${csc} /nologo /target:winexe ${helperPlatform} /optimize+ /reference:System.Web.Extensions.dll /reference:System.Windows.Forms.dll /reference:Microsoft.CSharp.dll /out:${resolve(protocolDir, "updateHelper.exe")} ${nativeMetadata} ${resolve(projectDir, "apps/desktop/native/updateHelper.cs")}`;
   // ACT: 在 SDK 生成归档、Hash 和增量补丁前签名，避免签名后破坏更新基线。
   if (mode !== "dev") {
     await signWindows(["startupLauncher.exe", "protocolLauncher.exe", "saveFileDialog.exe", "updateHelper.exe", "runtimeDownloader.exe"].map(name => resolve(protocolDir, name)));

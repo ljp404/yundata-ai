@@ -50,7 +50,8 @@ if (signed && !installerIdentity) throw new Error("PKG 签名缺少 ELECTROBUN_I
 const stagingParent = resolve(projectDir, "build/desktop/pkg");
 mkdirSync(stagingParent, { recursive: true });
 const stagingDir = mkdtempSync(join(stagingParent, "payload"));
-const appName = `${desktopConfig.app.name.replace(/ /g, "")}.app`;
+const appName = `${desktopConfig.app.name}.app`;
+const archiveAppName = `${desktopConfig.app.name.replace(/ /g, "")}.app`;
 const outputName = `toonflow-${version}-macos-${process.arch}.pkg`;
 try {
   const tarPath = join(stagingDir, "app.tar");
@@ -58,7 +59,7 @@ try {
   const listing = Bun.spawnSync(["/usr/bin/tar", "-tf", tarPath], { stdout: "pipe", stderr: "inherit" });
   if (listing.exitCode !== 0) throw new Error("无法读取 macOS 应用归档。");
   const members = listing.stdout.toString().trim().split("\n");
-  if (members.some(name => name !== appName && !name.startsWith(`${appName}/`) || name.split("/").includes(".."))) {
+  if (members.some(name => name !== archiveAppName && !name.startsWith(`${archiveAppName}/`) || name.split("/").includes(".."))) {
     throw new Error("macOS 更新归档包含应用目录以外的路径。");
   }
   // ACT: 安装器使用同次构建的真正应用，省去首次运行自解压包装器。
@@ -66,6 +67,8 @@ try {
   mkdirSync(applicationDir);
   await run(["/usr/bin/tar", "-xf", tarPath, "-C", applicationDir]);
   const appPath = join(applicationDir, appName);
+  // ACT: Match the installed folder to CFBundleDisplayName so Finder shows the brand with its space.
+  if (archiveAppName !== appName) renameSync(join(applicationDir, archiveAppName), appPath);
   const resources = join(appPath, "Contents/Resources");
   const bunPath = join(appPath, "Contents/MacOS/bun");
   for (const path of [bunPath, join(appPath, "Contents/MacOS/launcher"), join(resources, "main.js"), join(resources, "uninstall")]) {
@@ -96,7 +99,7 @@ try {
   }
 
   const output = join(stagingDir, outputName);
-  const component = join(stagingDir, "toonflow.pkg");
+  const component = join(stagingDir, "yundataAi.pkg");
   if (externalRuntime) {
     const scriptsDir = join(stagingDir, "scripts");
     mkdirSync(scriptsDir);

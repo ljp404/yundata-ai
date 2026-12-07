@@ -343,7 +343,10 @@ jobs:
           await write(join(process.env.inspectionDirectory, "app.tar"), Bun.zstdDecompressSync(await file(join(directory, archives[0])).arrayBuffer()));
           '
           tar -xf "$inspectionDirectory/app.tar" -C "$inspectionDirectory"
-          app="$inspectionDirectory/toonflow.app"
+          displayName="$(bun -e 'import config from "./electrobun.config.ts"; console.log(config.app.name);')"
+          appName="$displayName.app"
+          archiveApp="$inspectionDirectory/${displayName// /}.app"
+          app="$archiveApp"
           test -s "$app/Contents/Resources/AppIcon.icns"
           test -s "$app/Contents/Resources/app/bun/index.js"
           test -x "$app/Contents/MacOS/bun"
@@ -364,8 +367,8 @@ jobs:
           while IFS= read -r -d '' appPath; do
             packagedApps+=("$appPath")
           done < <(find "$expandedDirectory" -type d -name '*.app' -prune -print0)
-          if [[ ${#packagedApps[@]} -ne 1 || "${packagedApps[0]}" != */Payload/toonflow.app ]]; then
-            echo '::error::PKG 必须包含且仅包含一个 toonflow.app 应用负载。'
+          if [[ ${#packagedApps[@]} -ne 1 || "${packagedApps[0]}" != */Payload/"$appName" ]]; then
+            echo "::error::PKG 必须包含且仅包含一个 $appName 应用负载。"
             exit 1
           fi
           app="${packagedApps[0]}"
@@ -374,7 +377,8 @@ jobs:
           test -x "$app/Contents/MacOS/bun"
           test -x "$app/Contents/MacOS/launcher"
           verifyMacArtifact "$app"
-          cmp "$inspectionDirectory/toonflow.app/Contents/Resources/version.json" "$app/Contents/Resources/version.json"
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Contents/Info.plist")" = "$displayName"
+          cmp "$archiveApp/Contents/Resources/version.json" "$app/Contents/Resources/version.json"
           if [[ "$macCodesign" == '0' ]]; then
             lipo "$app/Contents/MacOS/bun" -verify_arch "$([[ "$packageArchitecture" == 'x64' ]] && echo x86_64 || echo arm64)"
             bun -e 'if ((await Bun.file(Bun.argv.at(-1)).json()).baseUrl !== "") throw new Error("内部试用包不应包含更新地址");' "$app/Contents/Resources/version.json"

@@ -20,6 +20,7 @@ import createMacPkgUpdater from "./update/macPkgUpdater";
 import createWindowsUpdater, { confirmWindowsUpdateStartup } from "./update/windowsUpdater";
 import showWindowsNotification from "./windowsNotification";
 import registerWindowAppearance from "./windowAppearance";
+import { macAppName, windowsUrlScheme } from "./desktopIdentity";
 
 const execFileAsync = promisify(execFile);
 const pendingInstalls: PluginInstallRequest[] = [];
@@ -66,7 +67,7 @@ async function restoreInstallRegistration(installDirectory: string) {
       }
       const protocolLauncher = resolve(PATHS.RESOURCES_FOLDER, "app/protocolLauncher.exe");
       if (existsSync(protocolLauncher)) {
-        const protocolKey = "HKCU\\Software\\Classes\\toonflow";
+        const protocolKey = `HKCU\\Software\\Classes\\${windowsUrlScheme}`;
         const commandKey = `${protocolKey}\\shell\\open\\command`;
         const command = `"${protocolLauncher}" "%1"`;
         let protocolExists = true;
@@ -78,7 +79,7 @@ async function restoreInstallRegistration(installDirectory: string) {
         }
         // ACT: 自动更新不经过 NSIS；仅补全缺失协议，已有注册（包括其他安装）保持不动。
         if (!protocolExists) {
-          for (const [key, value] of [[protocolKey, "URL:Toonflow Protocol"], [`${protocolKey}\\DefaultIcon`, `"${resolve(PATHS.RESOURCES_FOLDER, "app.ico")}",0`], [commandKey, command]]) {
+          for (const [key, value] of [[protocolKey, "URL:YUNDATA AI Protocol"], [`${protocolKey}\\DefaultIcon`, `"${resolve(PATHS.RESOURCES_FOLDER, "app.ico")}",0`], [commandKey, command]]) {
             await execFileAsync("reg.exe", ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"], { windowsHide: true });
           }
           await execFileAsync("reg.exe", ["add", protocolKey, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"], { windowsHide: true });
@@ -116,7 +117,7 @@ async function start() {
     if (process.platform === "darwin") {
       // ACT: WKWebView 的 Command 编辑快捷键由原生菜单角色交给当前响应者处理。
       ApplicationMenu.setApplicationMenu([
-        { label: "Toonflow", submenu: [
+        { label: macAppName, submenu: [
           { role: "about" },
           { type: "separator" },
           { role: "hide" },
@@ -549,7 +550,13 @@ async function start() {
     function saveRuntime(port: number) {
       if (process.platform === "win32" || process.platform === "linux") {
         // ACT: 切换连接也更新端口；启动器通过 PID 忽略已退出进程留下的记录。
-        writeAtomicSync(resolve(process.platform === "linux" ? dataDirectory : PATHS.RESOURCES_FOLDER, "desktopRuntime.json"), JSON.stringify({ pid: process.pid, port }));
+        const runtimeFile = resolve(process.platform === "linux" ? dataDirectory : PATHS.RESOURCES_FOLDER, "desktopRuntime.json");
+        writeAtomicSync(runtimeFile, JSON.stringify({ pid: process.pid, port }));
+        if (process.platform === "win32") {
+          // ACT: Keep bundled plugins on the current desktop instance instead of probing old installations.
+          process.env.TF_PORT = String(port);
+          process.env.TOONFLOW_RUNTIME_JSON = runtimeFile;
+        }
       }
     }
     saveRuntime(connection.port);

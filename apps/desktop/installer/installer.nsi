@@ -20,6 +20,8 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyright (c) HBAI-Ltd"
   !uninstfinalize '${windowsSignCommand} "%1"' = 0
 !endif
 !define uninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\${appIdentifier}.stable"
+!define protocolKey "Software\Classes\${appUrlScheme}"
+!define installLog "$TEMP\${appIdentifier}.install.log"
 Var removeUserData
 Var removeUserDataCheckbox
 Var installStep
@@ -118,7 +120,7 @@ FunctionEnd
 Function logInstallFailure
   ; ACT: 只保留最近一次失败，静默安装也能据此排查；日志写入失败不改变安装结果。
   ClearErrors
-  FileOpen $3 "$TEMP\toonflowInstall.log" w
+  FileOpen $3 "${installLog}" w
   ${IfNot} ${Errors}
     FileWriteUTF16LE /BOM $3 "${appName} ${appVersion} ${appArch}$\r$\n失败步骤：$installStep$\r$\n安装目录：$INSTDIR$\r$\n$installDetail$\r$\n"
     FileClose $3
@@ -164,15 +166,23 @@ Section "Install"
   GetFullPathName $0 "$INSTDIR"
   IfErrors installFailed
   StrCpy $INSTDIR $0
-  IfFileExists "$INSTDIR\app\*.*" 0 installApp
-  ReadINIStr $0 "$INSTDIR\toonflow.ini" "application" "identifier"
-  ${If} $0 != "${appIdentifier}"
-    MessageBox MB_OK|MB_ICONSTOP "所选目录中已有不属于 ${appName} 的 app 文件夹，请选择其他安装目录。" /SD IDOK
+  ${If} $INSTDIR == "$LOCALAPPDATA\local.toonflow.desktop\stable"
+    MessageBox MB_OK|MB_ICONSTOP "此目录用于旧版 Toonflow 或 YUNDATA AI。请选择新的安装目录。" /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}
+  ReadINIStr $0 "$INSTDIR\toonflow.ini" "application" "identifier"
+  ${If} $0 != "${appIdentifier}"
+    ${If} $0 != ""
+    ${OrIf} ${FileExists} "$INSTDIR\app\*.*"
+    ${OrIf} ${FileExists} "$INSTDIR\data\*.*"
+    ${OrIf} ${FileExists} "$INSTDIR\WebView2\*.*"
+      MessageBox MB_OK|MB_ICONSTOP "所选目录包含其他应用的安装文件或用户数据，请选择新的安装目录。" /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+  ${EndIf}
 
-installApp:
   InitPluginsDir
   Call ensureWebView2
   !insertmacro ensureAppStopped "安装"
@@ -255,11 +265,11 @@ installApp:
   WriteRegStr HKCU "${uninstallKey}" "UninstallString" '$\"$INSTDIR\UninstallNSIS.exe$\"'
   WriteRegStr HKCU "${uninstallKey}" "QuietUninstallString" '$\"$INSTDIR\UninstallNSIS.exe$\" /S'
   IfErrors installFailed
-  StrCpy $installStep "注册 toonflow:// 协议"
-  WriteRegStr HKCU "Software\Classes\toonflow" "" "URL:${appName} Protocol"
-  WriteRegStr HKCU "Software\Classes\toonflow" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\toonflow\DefaultIcon" "" '$\"$INSTDIR\app\Resources\app.ico$\",0'
-  WriteRegStr HKCU "Software\Classes\toonflow\shell\open\command" "" '$\"$INSTDIR\app\Resources\app\protocolLauncher.exe$\" $\"%1$\"'
+  StrCpy $installStep "注册 ${appUrlScheme}:// 协议"
+  WriteRegStr HKCU "${protocolKey}" "" "URL:${appName} Protocol"
+  WriteRegStr HKCU "${protocolKey}" "URL Protocol" ""
+  WriteRegStr HKCU "${protocolKey}\DefaultIcon" "" '$\"$INSTDIR\app\Resources\app.ico$\",0'
+  WriteRegStr HKCU "${protocolKey}\shell\open\command" "" '$\"$INSTDIR\app\Resources\app\protocolLauncher.exe$\" $\"%1$\"'
   IfErrors installFailed
   CreateShortCut "$DESKTOP\${appName}.lnk" "$INSTDIR\app\Resources\app\startupLauncher.exe" "" "$INSTDIR\app\Resources\app.ico"
   IfErrors 0 installDone
@@ -271,7 +281,7 @@ installFailed:
   DetailPrint "安装未完成，失败步骤：$installStep"
   DetailPrint "$installDetail"
   Call logInstallFailure
-  MessageBox MB_OK|MB_ICONSTOP "安装未完成。$\r$\n失败步骤：$installStep$\r$\n安装目录：$INSTDIR$\r$\n$installDetail$\r$\n$\r$\n请确认目录可写并关闭 ${appName} 后重试。$\r$\n诊断日志：$TEMP\toonflowInstall.log" /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "安装未完成。$\r$\n失败步骤：$installStep$\r$\n安装目录：$INSTDIR$\r$\n$installDetail$\r$\n$\r$\n请确认目录可写并关闭 ${appName} 后重试。$\r$\n诊断日志：${installLog}" /SD IDOK
   SetErrorLevel 2
   Abort
 installDone:
@@ -325,17 +335,20 @@ Section "Uninstall"
   ; ACT: 清理成功后才移除卸载入口；文件被占用时保留入口供用户重试。
   Delete "$INSTDIR\UninstallNSIS.exe"
   IfErrors uninstallFailed
-  Delete "$INSTDIR\toonflow.ini"
-  IfErrors uninstallMetadataFailed
+  ; ACT: Keep ownership of retained user data so a later install can reuse it.
+  ${If} $removeUserData == ${BST_CHECKED}
+    Delete "$INSTDIR\toonflow.ini"
+    IfErrors uninstallMetadataFailed
+  ${EndIf}
   ReadRegStr $0 HKCU "${uninstallKey}" "toonflowInstallDirectory"
   ${If} $0 == $INSTDIR
     DeleteRegKey HKCU "${uninstallKey}"
     IfErrors uninstallMetadataFailed
   ${EndIf}
   ClearErrors
-  ReadRegStr $0 HKCU "Software\Classes\toonflow\shell\open\command" ""
+  ReadRegStr $0 HKCU "${protocolKey}\shell\open\command" ""
   ${If} $0 == '$\"$INSTDIR\app\Resources\app\protocolLauncher.exe$\" $\"%1$\"'
-    DeleteRegKey HKCU "Software\Classes\toonflow"
+    DeleteRegKey HKCU "${protocolKey}"
     IfErrors uninstallMetadataFailed
   ${EndIf}
   ClearErrors

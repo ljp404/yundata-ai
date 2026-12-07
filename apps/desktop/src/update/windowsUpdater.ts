@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
+import { windowsAppIdentifier } from "../desktopIdentity";
 
 const execFileAsync = promisify(execFile);
 const hashPattern = /^[a-zA-Z0-9]{1,64}$/;
@@ -96,7 +97,7 @@ export default function createWindowsUpdater(resourcesDirectory: string, lifecyc
   async function getLocalInfo() {
     if (!localInfo) {
       const info = await file(join(resourcesDirectory, "version.json")).json();
-      if (!info || info.identifier !== "local.toonflow.desktop" || !["stable", "canary", "dev"].includes(info.channel)
+      if (!info || info.identifier !== windowsAppIdentifier || !["stable", "canary", "dev"].includes(info.channel)
         || typeof info.version !== "string" || !versionPattern.test(info.version) || typeof info.hash !== "string" || !hashPattern.test(info.hash)
         || typeof info.baseUrl !== "string" || typeof info.name !== "string" || !/^[a-zA-Z0-9_-]+$/.test(info.name)) {
         throw new Error(t`桌面安装标识无效，请重新安装`);

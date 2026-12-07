@@ -32,8 +32,8 @@ const assemblyInfo = resolve("build/desktop/protocol/assemblyInfo.cs");
 const initializeInstallScript = join(nsisDir, "initializeInstall.js");
 const quotePowerShell = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const manifest = await file(join(artifactDir, `stable-win-${process.arch}-update.json`)).json();
-if (manifest.version !== desktopConfig.app.version || manifest.platform !== "win" || manifest.arch !== process.arch) {
-  throw new Error("构建产物版本或架构不一致，请重新构建。");
+if (manifest.identifier !== desktopConfig.app.identifier || manifest.version !== desktopConfig.app.version || manifest.platform !== "win" || manifest.arch !== process.arch) {
+  throw new Error("构建产物应用标识、版本或架构不一致，请重新构建。");
 }
 const assemblySource = await file(assemblyInfo).text();
 if (!["AssemblyVersion", "AssemblyFileVersion"].every(name => assemblySource.includes(`[assembly: ${name}("${manifest.version}.0")]`))
@@ -200,7 +200,7 @@ foreach ($path in @(${helpers.map(name => quotePowerShell(join(stagingDir, name)
     : [];
   await $`${makensis} /INPUTCHARSET UTF8 ${signingArgs} /DwebView2Dir=${webViewDir} /DrunningChecker=${runningChecker} /DupdateHelper=${updateHelper} /DbundledRuntime=${bundledRuntime} /DappIcon=${appIcon} /DappVersion=${
     desktopConfig.app.version
-  } /DappArch=${process.arch} /DappIdentifier=${desktopConfig.app.identifier} /DappTar=${installerTar} /DappHash=${manifest.hash} /DoutputFile=${stagedOutputFile} /DinitializeInstallScript=${initializeInstallScript} ${join(installerDir, "installer.nsi")}`;
+  } /DappArch=${process.arch} /DappIdentifier=${desktopConfig.app.identifier} /DappUrlScheme=${desktopConfig.app.urlSchemes[0]} /DappTar=${installerTar} /DappHash=${manifest.hash} /DoutputFile=${stagedOutputFile} /DinitializeInstallScript=${initializeInstallScript} ${join(installerDir, "installer.nsi")}`;
   await signWindows([stagedOutputFile]);
   renameSync(stagedOutputFile, outputFile);
   console.log(`NSIS 安装包：${outputFile}`);

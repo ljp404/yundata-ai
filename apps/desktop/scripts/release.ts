@@ -67,7 +67,12 @@ if (!initial) {
   if (changedPart < 0 || nextParts[changedPart]! <= oldParts[changedPart]!) {
     throw new Error(`新版本 ${version} 必须高于服务器版本 ${previous.version}。`);
   }
-  if (isMac && process.arch === "x64" && previous.schemaVersion === undefined) {
+  if (values.auto && platform === "win" && previous.identifier === "local.toonflow.desktop"
+      && previous.schemaVersion === 1 && previous.channel === "stable") {
+    // ACT: Changing the install identity requires a full installer for the first independent Windows release.
+    initial = true;
+    console.log(`Windows 安装标识已变更，${version} 仅生成完整安装包。`);
+  } else if (isMac && process.arch === "x64" && previous.schemaVersion === undefined) {
     // ACT: 旧 Intel 客户端不能应用新版包结构；只生成完整 PKG，用户手动安装一次后使用统一更新器。
     initial = true;
     console.log(`旧 Intel 版本 ${previous.version} 需通过完整 PKG 手动升级至 ${version}，本次不生成补丁。`);

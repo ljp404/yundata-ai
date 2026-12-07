@@ -1,6 +1,9 @@
 import type { ElectrobunConfig } from "./.hutch/devkit/api/config/ElectrobunConfig.ts";
 import runtimeInfo from "./apps/desktop/runtimeInfo.json" with { type: "json" };
+import { macAppName, macIconSet, windowsAppIdentifier, windowsAppName, windowsUrlScheme } from "./apps/desktop/src/desktopIdentity";
 
+const isWindows = process.platform === "win32";
+const isMac = process.platform === "darwin";
 const startupTarget = process.platform === "darwin" ? (process.arch === "x64" ? "macX64" : "macArm64")
   : process.platform === "win32" && process.arch === "x64" ? "windowsX64" : undefined;
 export const desktopTarget = process.platform === "darwin" ? (process.arch === "x64" ? "macX64" : "macArm64")
@@ -13,10 +16,10 @@ export const releasePageUrl = process.env.disableDesktopUpdates !== "1" && /^[\w
 
 export default {
   app: {
-    name: "toonflow",
-    identifier: "local.toonflow.desktop",
-    version: process.env.appVersion ?? "1.0.0",
-    urlSchemes: ["toonflow"],
+    name: isWindows ? windowsAppName : isMac ? macAppName : "toonflow",
+    identifier: isWindows ? windowsAppIdentifier : "local.toonflow.desktop",
+    version: process.env.appVersion ?? "1.0.2",
+    urlSchemes: [isWindows ? windowsUrlScheme : "toonflow"],
   },
   build: {
     mainProcess: "bun",
@@ -67,7 +70,7 @@ export default {
       autoGrantPermissions: ["microphone", "notifications"],
     },
     mac: {
-      icons: "packages/assets/logo.iconset",
+      icons: macIconSet,
       createDmg: false,
       entitlements: { "com.apple.security.device.audio-input": true },
       // ACT: CI 同时开启签名与公证；本地未配置凭据时仍可构建未签名包。
