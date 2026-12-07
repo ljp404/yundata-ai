@@ -114,6 +114,7 @@ jobs:
           ];
           const selected = process.env.buildTarget || "all";
           const include = targets.filter(item => selected === "all" || item.target === selected
+            || (selected === "desktopRelease" && (item.target === "windowsX64" || item.platform === "darwin"))
             || (selected === "macTrial" && item.platform === "darwin"));
           if (!include.length) throw new Error(`不支持的构建平台：${selected}`);
           const refVersion = /^v\d+\.\d+\.\d+$/.test(process.env.buildRef ?? "") ? process.env.buildRef : "";

@@ -23,13 +23,21 @@ jobs:
     if: github.event.repository.name == 'yundata-ai'
     uses: ./.github/workflows/debug.yml
     with:
-      target: windowsX64
+      target: desktopRelease
       ref: ${{ github.sha }}
       version: ${{ inputs.version || github.ref_name }}
       generatePatch: true
+    secrets:
+      MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_INSTALLER_CERTIFICATE_BASE64: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_BASE64 }}
+      MACOS_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_PASSWORD }}
+      MACOS_NOTARIZATION_KEY_ID: ${{ secrets.MACOS_NOTARIZATION_KEY_ID }}
+      MACOS_NOTARIZATION_ISSUER_ID: ${{ secrets.MACOS_NOTARIZATION_ISSUER_ID }}
+      MACOS_NOTARIZATION_KEY_BASE64: ${{ secrets.MACOS_NOTARIZATION_KEY_BASE64 }}
 
   release:
-    name: 发布 Windows x64 安装包及更新文件
+    name: 发布 Windows 和 macOS 安装包及更新文件
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -62,22 +70,37 @@ jobs:
           JS
       - uses: actions/download-artifact@v8
         with:
-          name: toonflow-${{ needs.build.outputs.version }}-windowsX64
+          pattern: toonflow-${{ needs.build.outputs.version }}-*
+          merge-multiple: true
           path: artifacts
       - name: 校验安装包与更新文件
         run: |
           node --input-type=module <<'JS'
-          import { readFileSync, statSync } from "node:fs";
+          import { createHash } from "node:crypto";
+          import { createReadStream, readFileSync, statSync } from "node:fs";
           const version = process.env.releaseVersion;
-          const prefix = "stable-win-x64";
-          const manifest = JSON.parse(readFileSync(`artifacts/${prefix}-update.json`, "utf8"));
-          const archive = manifest.artifact?.file;
-          if (manifest.version !== version || manifest.platform !== "win" || manifest.arch !== "x64"
-              || typeof archive !== "string" || !/^stable-win-x64-[a-zA-Z0-9._-]+\.tar\.zst$/.test(archive)) {
-            throw new Error("更新清单与当前版本不匹配");
-          }
-          for (const name of [`YUNDATA-AI-${version}-win-x64-Setup.exe`, archive, `${prefix}-checksum.json`]) {
-            if (!statSync(`artifacts/${name}`).size) throw new Error(`构建产物为空：${name}`);
+          for (const [platform, arch] of [["win", "x64"], ["macos", "arm64"], ["macos", "x64"]]) {
+            const prefix = `stable-${platform}-${arch}`;
+            const manifest = JSON.parse(readFileSync(`artifacts/${prefix}-update.json`, "utf8"));
+            const archive = manifest.artifact?.file;
+            if (manifest.version !== version || manifest.platform !== platform || manifest.arch !== arch
+                || typeof archive !== "string" || !archive.startsWith(`${prefix}-`) || !/^[a-zA-Z0-9._-]+\.tar\.zst$/.test(archive)) {
+              throw new Error(`${prefix} 更新清单与当前版本不匹配`);
+            }
+            const installer = platform === "win" ? `YUNDATA-AI-${version}-win-${arch}-Setup.exe` : `toonflow-${version}-macos-${arch}.pkg`;
+            const installerPath = `artifacts/${installer}`;
+            for (const name of [installer, archive, `${prefix}-checksum.json`]) {
+              if (!statSync(`artifacts/${name}`).size) throw new Error(`构建产物为空：${name}`);
+            }
+            if (platform === "macos") {
+              const pkg = manifest.pkg;
+              if (pkg?.file !== installer || pkg.size !== statSync(installerPath).size || !/^[0-9a-f]{64}$/.test(pkg.sha256)) {
+                throw new Error(`${prefix} 安装包与更新清单不匹配`);
+              }
+              const hash = createHash("sha256");
+              for await (const chunk of createReadStream(installerPath)) hash.update(chunk);
+              if (hash.digest("hex") !== pkg.sha256) throw new Error(`${prefix} 安装包 SHA-256 不匹配`);
+            }
           }
           JS
       - name: 发布 GitHub Release
@@ -87,7 +110,12 @@ jobs:
           target_commitish: ${{ needs.build.outputs.commit }}
           name: YUNDATA AI ${{ needs.build.outputs.version }}
           make_latest: true
-          body: Windows x64 用户请下载 `YUNDATA-AI-${{ needs.build.outputs.version }}-win-x64-Setup.exe`。其余文件由客户端用于版本更新。
+          body: |
+            - Windows x64：`YUNDATA-AI-${{ needs.build.outputs.version }}-win-x64-Setup.exe`
+            - Mac Apple Silicon（macOS 14+）：`toonflow-${{ needs.build.outputs.version }}-macos-arm64.pkg`
+            - Mac Intel（macOS 14+）：`toonflow-${{ needs.build.outputs.version }}-macos-x64.pkg`
+
+            其余文件由客户端用于版本更新。
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: artifacts/*
