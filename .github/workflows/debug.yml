@@ -376,7 +376,7 @@ jobs:
           verifyMacArtifact "$app"
           cmp "$inspectionDirectory/toonflow.app/Contents/Resources/version.json" "$app/Contents/Resources/version.json"
           if [[ "$macCodesign" == '0' ]]; then
-            lipo -verify_arch "$([[ "$packageArchitecture" == 'x64' ]] && echo x86_64 || echo arm64)" "$app/Contents/MacOS/bun"
+            lipo "$app/Contents/MacOS/bun" -verify_arch "$([[ "$packageArchitecture" == 'x64' ]] && echo x86_64 || echo arm64)"
             bun -e 'if ((await Bun.file(Bun.argv.at(-1)).json()).baseUrl !== "") throw new Error("内部试用包不应包含更新地址");' "$app/Contents/Resources/version.json"
             mv "$pkgPath" "$releaseDirectory/YUNDATA-AI-$appVersion-macos-$packageArchitecture-Trial.pkg"
           fi
