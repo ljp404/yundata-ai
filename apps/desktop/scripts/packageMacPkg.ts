@@ -51,7 +51,7 @@ const stagingParent = resolve(projectDir, "build/desktop/pkg");
 mkdirSync(stagingParent, { recursive: true });
 const stagingDir = mkdtempSync(join(stagingParent, "payload"));
 const appName = `${desktopConfig.app.name}.app`;
-const archiveAppName = `${desktopConfig.app.name.replace(/ /g, "")}.app`;
+const compactAppName = `${desktopConfig.app.name.replace(/ /g, "")}.app`;
 const outputName = `toonflow-${version}-macos-${process.arch}.pkg`;
 try {
   const tarPath = join(stagingDir, "app.tar");
@@ -59,6 +59,10 @@ try {
   const listing = Bun.spawnSync(["/usr/bin/tar", "-tf", tarPath], { stdout: "pipe", stderr: "inherit" });
   if (listing.exitCode !== 0) throw new Error("无法读取 macOS 应用归档。");
   const members = listing.stdout.toString().trim().split("\n");
+  const archiveAppName = members[0]?.split("/")[0];
+  if (archiveAppName !== appName && archiveAppName !== compactAppName) {
+    throw new Error(`macOS 更新归档应用目录名称不一致：${archiveAppName}`);
+  }
   if (members.some(name => name !== archiveAppName && !name.startsWith(`${archiveAppName}/`) || name.split("/").includes(".."))) {
     throw new Error("macOS 更新归档包含应用目录以外的路径。");
   }

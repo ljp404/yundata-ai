@@ -345,7 +345,10 @@ jobs:
           tar -xf "$inspectionDirectory/app.tar" -C "$inspectionDirectory"
           displayName="$(bun -e 'import config from "./electrobun.config.ts"; console.log(config.app.name);')"
           appName="$displayName.app"
-          archiveApp="$inspectionDirectory/${displayName// /}.app"
+          archiveApp="$inspectionDirectory/$appName"
+          if [[ ! -d "$archiveApp" ]]; then
+            archiveApp="$inspectionDirectory/${displayName// /}.app"
+          fi
           app="$archiveApp"
           test -s "$app/Contents/Resources/AppIcon.icns"
           test -s "$app/Contents/Resources/app/bun/index.js"
