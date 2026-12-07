@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 构建平台（macTrial 同时构建两种架构的 macOS 内部试用包）
+        description: 构建平台
         type: choice
         default: windowsX64
-        options: [windowsX64, windowsArm64, macArm64, macX64, macTrial, linuxX64, linuxArm64, androidArm64, all]
+        options: [windowsX64, windowsArm64, macArm64, macX64, linuxX64, linuxArm64, androidArm64, all]
       ref:
         description: 代码分支、标签或提交；签名构建要求与所选工作流版本为同一提交
         type: string
@@ -114,8 +114,7 @@ jobs:
           ];
           const selected = process.env.buildTarget || "all";
           const include = targets.filter(item => selected === "all" || item.target === selected
-            || (selected === "desktopRelease" && (item.target === "windowsX64" || item.platform === "darwin"))
-            || (selected === "macTrial" && item.platform === "darwin"));
+            || (selected === "desktopRelease" && (item.target === "windowsX64" || item.platform === "darwin")));
           if (!include.length) throw new Error(`不支持的构建平台：${selected}`);
           const refVersion = /^v\d+\.\d+\.\d+$/.test(process.env.buildRef ?? "") ? process.env.buildRef : "";
           const version = (process.env.buildVersion?.trim() || refVersion || config.app.version).replace(/^v/, "");
@@ -134,8 +133,8 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       appVersion: ${{ needs.prepare.outputs.version }}
-      releaseMode: ${{ inputs.target != 'macTrial' && inputs.generatePatch && '--auto' || '--initial' }}
-      macCodesign: ${{ matrix.platform == 'darwin' && inputs.target != 'macTrial' && '1' || '0' }}
+      releaseMode: ${{ inputs.generatePatch && (matrix.platform != 'darwin' || inputs.target != 'desktopRelease') && '--auto' || '--initial' }}
+      macCodesign: ${{ matrix.platform == 'darwin' && inputs.target != 'desktopRelease' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -302,7 +301,7 @@ jobs:
         if: runner.os == 'macOS'
         env:
           TOONFLOW_EXTERNAL_RUNTIME: ${{ env.macCodesign }}
-          disableDesktopUpdates: ${{ inputs.target == 'macTrial' && '1' || '0' }}
+          disableDesktopUpdates: ${{ env.macCodesign == '0' && '1' || '0' }}
           ELECTROBUN_DEVELOPER_ID: ${{ steps.signing.outputs.identity }}
           ELECTROBUN_INSTALLER_ID: ${{ steps.signing.outputs.installerIdentity }}
           ELECTROBUN_INSTALLER_KEYCHAIN: ${{ steps.signing.outputs.keychainPath }}
@@ -385,8 +384,7 @@ jobs:
           cmp "$archiveApp/Contents/Resources/version.json" "$app/Contents/Resources/version.json"
           if [[ "$macCodesign" == '0' ]]; then
             lipo "$app/Contents/MacOS/bun" -verify_arch "$([[ "$packageArchitecture" == 'x64' ]] && echo x86_64 || echo arm64)"
-            bun -e 'if ((await Bun.file(Bun.argv.at(-1)).json()).baseUrl !== "") throw new Error("内部试用包不应包含更新地址");' "$app/Contents/Resources/version.json"
-            mv "$pkgPath" "$releaseDirectory/YUNDATA-AI-$appVersion-macos-$packageArchitecture-Trial.pkg"
+            bun -e 'if ((await Bun.file(Bun.argv.at(-1)).json()).baseUrl !== "") throw new Error("未公证的安装包不应包含更新地址");' "$app/Contents/Resources/version.json"
           fi
       - name: 构建 Linux 安装包及更新文件
         if: matrix.platform == 'linux'
@@ -410,8 +408,8 @@ jobs:
         id: artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.target == 'macTrial' && 'YUNDATA-AI-Trial' || 'toonflow' }}-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
-          path: ${{ matrix.releaseFolder }}/${{ needs.prepare.outputs.version }}/${{ inputs.target == 'macTrial' && '*-Trial.pkg' || '' }}
+          name: toonflow-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+          path: ${{ matrix.releaseFolder }}/${{ needs.prepare.outputs.version }}/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

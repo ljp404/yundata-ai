@@ -27,14 +27,6 @@ jobs:
       ref: ${{ github.sha }}
       version: ${{ inputs.version || github.ref_name }}
       generatePatch: true
-    secrets:
-      MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
-      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-      MACOS_INSTALLER_CERTIFICATE_BASE64: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_BASE64 }}
-      MACOS_INSTALLER_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_INSTALLER_CERTIFICATE_PASSWORD }}
-      MACOS_NOTARIZATION_KEY_ID: ${{ secrets.MACOS_NOTARIZATION_KEY_ID }}
-      MACOS_NOTARIZATION_ISSUER_ID: ${{ secrets.MACOS_NOTARIZATION_ISSUER_ID }}
-      MACOS_NOTARIZATION_KEY_BASE64: ${{ secrets.MACOS_NOTARIZATION_KEY_BASE64 }}
 
   release:
     name: 发布 Windows 和 macOS 安装包及更新文件
@@ -115,7 +107,6 @@ jobs:
             - Mac Apple Silicon（macOS 14+）：`toonflow-${{ needs.build.outputs.version }}-macos-arm64.pkg`
             - Mac Intel（macOS 14+）：`toonflow-${{ needs.build.outputs.version }}-macos-x64.pkg`
 
-            其余文件由客户端用于版本更新。
-          generate_release_notes: true
+            Mac 版请从 Releases 下载新版安装包。其余文件供客户端更新使用。
           fail_on_unmatched_files: true
           files: artifacts/*

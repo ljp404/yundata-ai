@@ -215,7 +215,7 @@ macOS 的更新清单通过 `pkg.file`、`pkg.size` 和 `pkg.sha256` 标识最�
 
 新版 Mac 客户端从选中的源下载完整 PKG，检查包的摘要、签名团队、公证和构建信息。点击“打开系统安装器”后，用户可以保存工作、退出 Toonflow 并按向导完成更新，也可以取消后从关于页再次打开安装器。旧客户端继续使用已有 TAR 和补丁。
 
-本机默认生成未做 Developer ID 签名与公证的开发包；GitHub Actions 的两种 Mac 包都会按下方配置自动签名并公证。旧版 Intel 客户端首次迁移到统一 SDK 版本时，须下载完整 PKG 覆盖安装，不能通过旧版增量更新直接迁移；安装前退出应用并备份原数据目录。对于自己构建且确认来源的开发应用，若被隔离属性拦截，可仅移除该应用的隔离属性，路径按实际位置调整：
+本机开发包和 `Release YUNDATA AI` 默认不做 Developer ID 签名与公证。未签名发布包不启用应用内更新，需要从 Releases 手动下载安装。旧版 Intel 客户端首次迁移到统一 SDK 版本时，须下载完整 PKG 覆盖安装，不能通过旧版增量更新直接迁移；安装前退出应用并备份原数据目录。对于自己构建且确认来源的开发应用，若被隔离属性拦截，可仅移除该应用的隔离属性，路径按实际位置调整：
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/toonflow.app"
@@ -336,13 +336,13 @@ SignTool 已在 PATH 时可省略 `windowsSignToolPath`；指定路径时必须�
 
 公证使用 App Store Connect **团队 API 密钥**，Key ID、Issuer ID 与 P8 必须对应同一把有权限的密钥。应用与 PKG 复用这把公证密钥，更换签名 P12 不要求同时更换仍有效且有权限的公证 API 密钥。这种认证方式不需要 Apple ID 密码或 Team ID；两份 P12 及各自密码分别用于应用和 PKG 签名。
 
-配置后，Debug 与 Release 的两种 Mac 构建都会自动导入临时钥匙串，使用 Developer ID Application 签署应用与原生代码、Developer ID Installer 签署 PKG，并对应用与 PKG 分别提交 Apple 公证、等待通过、附加并验证公证票据。完整更新归档在应用公证后生成；上传前会验证更新归档中应用的签名和公证票据，并核对是否使用本次导入的 Developer ID Application 证书；PKG 会校验签名、公证票据与 Gatekeeper 安装评估，再展开检查应用签名及版本一致性。
+这些凭据用于 Debug 的 Mac 签名构建。当前正式发布流程不使用这些凭据；恢复签名发布时需同时将这组凭据传给构建工作流。启用签名的任务会导入临时钥匙串，使用 Developer ID Application 签署应用与原生代码、Developer ID Installer 签署 PKG，并对应用与 PKG 分别提交 Apple 公证。上传前会检查签名、公证票据、Gatekeeper 安装评估和版本一致性。
 
 缺少 Secret、没有唯一有效的 Developer ID Application 或 Developer ID Installer 身份、Apple 拒绝公证或验收失败都会中止构建，不回退为未签名或未公证包。临时 P12 在导入步骤结束后删除；P8 与钥匙串在构建成功、失败或取消后的清理步骤中删除，均放在运行器临时目录。证书 Base64、密码和 P8 Base64 只注入凭据准备步骤，公证 API 标识只额外传给 Mac 构建步骤。公证等待计入工作流现有的 90 分钟超时，超时不会发布。
 
 公开仓库只从可信的手动操作或 `v*` 标签触发签名，不接入 `pull_request` / `pull_request_target`。请用 GitHub Rulesets 保护发布分支及 `v*` 标签，并限制仓库写权限；签名构建会执行所选提交的代码，有权修改发布代码或工作流的人也处于 Secrets 的信任边界内。证书导入方式参见 [GitHub 官方说明](https://docs.github.com/en/actions/how-tos/deploy/deploy-to-third-party-platforms/sign-xcode-applications)。
 
-两种 Mac 的 CI 构建强制同时签名与公证，本机构建默认不启用。公证无需上架 App Store，首次打开仍可能出现确认打开互联网下载应用的提示。CI 验收不代替实际 Mac 上从浏览器下载、安装、启动及升级的验证，参见 [Apple 安全打开应用说明](https://support.apple.com/en-us/102445)。
+开启 Mac 签名时必须同时通过公证。公证无需上架 App Store，首次打开仍可能出现确认打开互联网下载应用的提示；未公证的安装包则可能被 Gatekeeper 阻止。CI 验收不代替实际 Mac 上从浏览器下载、安装、启动及升级的验证，参见 [Apple 安全打开应用说明](https://support.apple.com/en-us/102445)。
 
 若凭据准备步骤提示未找到唯一有效的签名身份，查看该步骤后续输出的证书类别、有效期和系统诊断。应用需要 `Developer ID Application`，PKG 需要 `Developer ID Installer`，两者不能互相替代，`Apple Development`、`Apple Distribution` 也不能替代这些身份。若类别正确，仍需检查是否含匹配私钥、是否过期，以及证书信任链；成功导入 P12 不等于存在有效的签名身份。诊断不会打印私钥、密码或证书姓名。
 
