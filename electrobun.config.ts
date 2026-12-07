@@ -7,7 +7,7 @@ export const desktopTarget = process.platform === "darwin" ? (process.arch === "
   : process.platform === "linux" ? (process.arch === "x64" ? "linuxX64" : "linuxArm64")
   : process.arch === "arm64" ? "windowsArm64" : "";
 const releaseRepository = process.env.GITHUB_REPOSITORY ?? "";
-export const releasePageUrl = /^[\w-]+\/yundata-ai$/i.test(releaseRepository)
+export const releasePageUrl = process.env.disableDesktopUpdates !== "1" && /^[\w-]+\/yundata-ai$/i.test(releaseRepository)
   && (!process.env.GITHUB_SERVER_URL || process.env.GITHUB_SERVER_URL === "https://github.com")
   ? `https://github.com/${releaseRepository}/releases/latest` : "";
 

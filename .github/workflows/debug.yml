@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       target:
-        description: 构建平台
+        description: 构建平台（macTrial 同时构建两种架构的 macOS 内部试用包）
         type: choice
         default: windowsX64
-        options: [windowsX64, windowsArm64, macArm64, macX64, linuxX64, linuxArm64, androidArm64, all]
+        options: [windowsX64, windowsArm64, macArm64, macX64, macTrial, linuxX64, linuxArm64, androidArm64, all]
       ref:
         description: 代码分支、标签或提交；签名构建要求与所选工作流版本为同一提交
         type: string
@@ -113,7 +113,8 @@ jobs:
             { target: "androidArm64", os: "windows-2025", platform: "win32", arch: "x64", releaseFolder: "build/mobile/releases" },
           ];
           const selected = process.env.buildTarget || "all";
-          const include = targets.filter(item => selected === "all" || item.target === selected);
+          const include = targets.filter(item => selected === "all" || item.target === selected
+            || (selected === "macTrial" && item.platform === "darwin"));
           if (!include.length) throw new Error(`不支持的构建平台：${selected}`);
           const refVersion = /^v\d+\.\d+\.\d+$/.test(process.env.buildRef ?? "") ? process.env.buildRef : "";
           const version = (process.env.buildVersion?.trim() || refVersion || config.app.version).replace(/^v/, "");
@@ -132,16 +133,16 @@ jobs:
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     env:
       appVersion: ${{ needs.prepare.outputs.version }}
-      releaseMode: ${{ inputs.generatePatch && '--auto' || '--initial' }}
-      macCodesign: ${{ matrix.platform == 'darwin' && '1' || '0' }}
+      releaseMode: ${{ inputs.target != 'macTrial' && inputs.generatePatch && '--auto' || '--initial' }}
+      macCodesign: ${{ matrix.platform == 'darwin' && inputs.target != 'macTrial' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v7
         with:
           # ACT: 签名只使用触发工作流的代码，避免额外 ref 引入未审查的 PR 代码。
-          ref: ${{ matrix.platform == 'darwin' && github.sha || needs.prepare.outputs.commit }}
+          ref: ${{ env.macCodesign == '1' && github.sha || needs.prepare.outputs.commit }}
           persist-credentials: false
       - name: 校验签名来源
-        if: matrix.platform == 'darwin'
+        if: env.macCodesign == '1'
         env:
           buildCommit: ${{ needs.prepare.outputs.commit }}
         run: |
@@ -210,7 +211,7 @@ jobs:
           androidRelease: ${{ inputs.androidRelease && '1' || '0' }}
         run: bun run --cwd apps/mobile build
       - name: 准备 macOS 签名与公证凭据
-        if: matrix.platform == 'darwin'
+        if: env.macCodesign == '1'
         id: signing
         env:
           certificateBase64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
@@ -283,7 +284,7 @@ jobs:
           printf 'keychainPath=%s\n' "$keychainPath" >> "$GITHUB_OUTPUT"
           printf 'notarizationKeyPath=%s\n' "$notarizationKeyPath" >> "$GITHUB_OUTPUT"
       - name: 为 Apple 公证票据网络错误启用有限重试
-        if: matrix.platform == 'darwin'
+        if: env.macCodesign == '1'
         run: |
           bun -e '
           import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "@toonflow/file";
@@ -296,19 +297,20 @@ jobs:
           chmodSync(target, 0o755);
           writeFileSync(process.env.GITHUB_PATH, `${directory}\n`, { flag: "a" });
           '
-      - name: 构建 macOS 安装包及更新文件（自动签名与公证）
+      - name: 构建 macOS 安装包及更新文件
         if: runner.os == 'macOS'
         env:
-          TOONFLOW_EXTERNAL_RUNTIME: "1"
+          TOONFLOW_EXTERNAL_RUNTIME: ${{ env.macCodesign }}
+          disableDesktopUpdates: ${{ inputs.target == 'macTrial' && '1' || '0' }}
           ELECTROBUN_DEVELOPER_ID: ${{ steps.signing.outputs.identity }}
           ELECTROBUN_INSTALLER_ID: ${{ steps.signing.outputs.installerIdentity }}
           ELECTROBUN_INSTALLER_KEYCHAIN: ${{ steps.signing.outputs.keychainPath }}
-          ELECTROBUN_APPLEAPIKEY: ${{ secrets.MACOS_NOTARIZATION_KEY_ID }}
-          ELECTROBUN_APPLEAPIISSUER: ${{ secrets.MACOS_NOTARIZATION_ISSUER_ID }}
+          ELECTROBUN_APPLEAPIKEY: ${{ env.macCodesign == '1' && secrets.MACOS_NOTARIZATION_KEY_ID || '' }}
+          ELECTROBUN_APPLEAPIISSUER: ${{ env.macCodesign == '1' && secrets.MACOS_NOTARIZATION_ISSUER_ID || '' }}
           ELECTROBUN_APPLEAPIKEYPATH: ${{ steps.signing.outputs.notarizationKeyPath }}
         run: bun run release:desktop "$appVersion" "$releaseMode"
       - name: 清理 macOS 签名与公证凭据
-        if: always() && matrix.platform == 'darwin'
+        if: always() && env.macCodesign == '1'
         run: |
           rm -f "$RUNNER_TEMP/toonflowSigning.p12" "$RUNNER_TEMP/toonflowInstallerSigning.p12" "$RUNNER_TEMP/developerIdG2.cer" "$RUNNER_TEMP/toonflowNotarization.p8"
           keychainPath="$RUNNER_TEMP/toonflowSigning.keychain-db"
@@ -373,6 +375,11 @@ jobs:
           test -x "$app/Contents/MacOS/launcher"
           verifyMacArtifact "$app"
           cmp "$inspectionDirectory/toonflow.app/Contents/Resources/version.json" "$app/Contents/Resources/version.json"
+          if [[ "$macCodesign" == '0' ]]; then
+            lipo -verify_arch "$([[ "$packageArchitecture" == 'x64' ]] && echo x86_64 || echo arm64)" "$app/Contents/MacOS/bun"
+            bun -e 'if ((await Bun.file(Bun.argv.at(-1)).json()).baseUrl !== "") throw new Error("内部试用包不应包含更新地址");' "$app/Contents/Resources/version.json"
+            mv "$pkgPath" "$releaseDirectory/YUNDATA-AI-$appVersion-macos-$packageArchitecture-Trial.pkg"
+          fi
       - name: 构建 Linux 安装包及更新文件
         if: matrix.platform == 'linux'
         run: bun run release:desktop "$appVersion" "$releaseMode"
@@ -395,8 +402,8 @@ jobs:
         id: artifact
         uses: actions/upload-artifact@v7
         with:
-          name: toonflow-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
-          path: ${{ matrix.releaseFolder }}/${{ needs.prepare.outputs.version }}/
+          name: ${{ inputs.target == 'macTrial' && 'YUNDATA-AI-Trial' || 'toonflow' }}-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+          path: ${{ matrix.releaseFolder }}/${{ needs.prepare.outputs.version }}/${{ inputs.target == 'macTrial' && '*-Trial.pkg' || '' }}
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
@@ -405,4 +412,4 @@ jobs:
           artifactUrl: ${{ steps.artifact.outputs.artifact-url }}
           artifactTarget: ${{ matrix.target }}
         run: |
-          printf '[下载 Toonflow %s · %s](%s)\n' "$appVersion" "$artifactTarget" "$artifactUrl" >> "$GITHUB_STEP_SUMMARY"
+          printf '[下载 %s · %s](%s)\n' "$appVersion" "$artifactTarget" "$artifactUrl" >> "$GITHUB_STEP_SUMMARY"
